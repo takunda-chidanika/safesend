@@ -1,0 +1,19 @@
+{
+  "title": "The Agent Team",
+  "subtitle": "Small models for simple work, Opus where a mistake costs money",
+  "width": 1640, "height": 1130,
+  "legend": {"service": "Plan or write", "infra": "Review, read only", "external": "Help, read only", "person": "You", "request": "Gives work to"},
+  "nodes": [
+    {"id": "you", "icon": "user", "kind": "person", "at": [170, 600], "label": "You", "note": "Approve high risk"},
+    {"id": "main", "icon": "ai", "at": [480, 600], "label": "Main Session", "note": "Plans, never codes"},
+    {"id": "coders", "at": [1140, 310], "label": "Coders", "note": "Risky work moves up to Opus", "size": [800, 0], "items": [{"icon": "robot", "label": "Spring, Opus"}, {"icon": "robot", "label": "Fraud, Sonnet"}, {"icon": "robot", "label": "Web, Sonnet"}, {"icon": "robot", "label": "Platform, Sonnet"}]},
+    {"id": "reviewers", "kind": "infra", "at": [1140, 610], "label": "Reviewers", "note": "Never fix, only report", "size": [800, 0], "items": [{"icon": "search", "label": "Low risk, Sonnet"}, {"icon": "search", "label": "High risk, Opus"}]},
+    {"id": "helpers", "kind": "external", "at": [1140, 910], "label": "Helpers", "note": "Never write, review or approve", "size": [800, 0], "items": [{"icon": "globe", "label": "Explore, Haiku"}, {"icon": "document", "label": "Log reader, Haiku"}]}
+  ],
+  "arrows": [
+    {"from": "you", "to": "main"},
+    {"from": "main", "to": "coders", "shift": [-26, 0]},
+    {"from": "main", "to": "reviewers"},
+    {"from": "main", "to": "helpers", "shift": [26, 0]}
+  ]
+}
