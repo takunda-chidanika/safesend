@@ -1,0 +1,35 @@
+{
+  "max_changed_lines_for_low": 400,
+  "always_high": [
+    "documentation/templates/**",
+    "web/src/app/core/**",
+    "web/src/environments/**"
+  ],
+  "low": [
+    "README.md",
+    "SAFESEND_PROJECT_BRIEF.md",
+    "CONTRIBUTING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "documentation/**",
+    "web/src/**",
+    "case-service/src/main/java/**/service/query/**",
+    "case-service/src/main/java/**/controller/dto/**",
+    "fraud-service/app/service/comparison/**"
+  ],
+  "low_only_when_added": [
+    "wallet-service/src/test/java/**",
+    "case-service/src/test/java/**",
+    "gateway/src/test/java/**",
+    "fraud-service/tests/**"
+  ],
+  "high_when_added_text_matches": [
+    "innerHTML",
+    "bypassSecurityTrust",
+    "localStorage",
+    "sessionStorage",
+    "BEGIN [A-Z ]*PRIVATE KEY",
+    "@Disabled",
+    "pytest\\.mark\\.skip",
+    "\\b(it|describe)\\.(skip|only)\\b"
+  ]
+}

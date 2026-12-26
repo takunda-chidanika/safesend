@@ -61,7 +61,7 @@ Agents cannot push changes to workflow files with this token. You make those cha
 
 ## 4. Prove it works before you trust it
 
-1. Ask Claude Code: `Use the ship skill to add one sentence to README.md`. It should merge by itself after CI passes.
+1. Ask Claude Code: `Use the ship-change skill to add one sentence to README.md`. It should merge by itself after CI passes.
 2. Ask it to ship a harmless comment in `.gitignore`. It should stop and wait.
 3. In that pull request, confirm it is still open and `risk-gate` is pending.
 4. Approve it with the steps below. It should then merge.

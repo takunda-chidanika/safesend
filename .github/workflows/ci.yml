@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.affected.outputs.java }}
+      fraud: ${{ steps.affected.outputs.fraud }}
+      web: ${{ steps.affected.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find the affected services
+        id: affected
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git diff --name-only --no-renames "$BASE...HEAD" > changed.txt
+          else
+            : > changed.txt
+          fi
+          python3 .github/scripts/affected.py < changed.txt | tee -a "$GITHUB_OUTPUT"
+
+  gate-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+  java:
+    needs: changes
+    if: needs.changes.outputs.java != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.java) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: hashFiles(format('{0}/pom.xml', matrix.service)) != ''
+        with:
+          distribution: temurin
+          java-version-file: ${{ matrix.service }}/.java-version
+          cache: maven
+      - name: Build and test
+        if: hashFiles(format('{0}/pom.xml', matrix.service)) != ''
+        working-directory: ${{ matrix.service }}
+        run: |
+          if [ "${{ matrix.service }}" != gateway ]; then
+            test -n "$(find src/test -name ArchitectureTest.java)" || { echo "ArchitectureTest.java is missing"; exit 1; }
+          fi
+          bash ./mvnw -B verify
+
+  fraud:
+    needs: changes
+    if: needs.changes.outputs.fraud == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: hashFiles('fraud-service/requirements-dev.txt') != ''
+        with:
+          python-version: "3.13"
+      - name: Test
+        if: hashFiles('fraud-service/requirements-dev.txt') != ''
+        working-directory: fraud-service
+        run: |
+          test -f tests/test_architecture.py
+          pip install -r requirements-dev.txt
+          python -m pytest
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: hashFiles('web/package-lock.json') != ''
+        with:
+          node-version: 24
+      - name: Test and build
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: |
+          npm ci
+          npm test -- --watch=false
+          npm run build
+
+  ci:
+    if: always()
+    needs: [changes, gate-tests, java, fraud, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job must succeed, or be skipped because nothing it covers changed
+        env:
+          ALWAYS: ${{ needs.changes.result }} ${{ needs.gate-tests.result }}
+          BUILDS: ${{ needs.java.result }} ${{ needs.fraud.result }} ${{ needs.web.result }}
+        run: |
+          echo "Always: $ALWAYS. Builds: $BUILDS."
+          for result in $ALWAYS; do test "$result" = success; done
+          for result in $BUILDS; do test "$result" = success || test "$result" = skipped; done

@@ -393,8 +393,8 @@ The rules are in `CLAUDE.md`, and the code structure is in `documentation/archit
 | high-risk-reviewer | Deep review, then prepares the decision for the human |
 
 1. Build in the order of section 13. Do not start a block until the previous "Stop when" passes.
-2. Every change goes through the `ship` skill, one small pull request at a time.
-3. `.github/risk-policy.json` sets the risk. Anything not listed as low is high.
+2. Every change goes through the `ship-change` skill, one small pull request at a time.
+3. `.github/risk-policy.json` sets the risk. Project documentation is low. Anything not listed as low is high.
 4. Low risk merges after review and CI. High risk merges only after the repository owner approves the exact commit.
 
 ## 18. Next weekend
@@ -411,4 +411,4 @@ In this order:
 
 ## First prompt for Claude Code
 
-> Read CLAUDE.md, SAFESEND_PROJECT_BRIEF.md and documentation/architecture.md. Plan only the Saturday evening block from section 13 as a list of small pull requests, each with its coder agent and expected risk. Show me the list in ten lines or fewer and wait. After I agree, use the ship skill for the first one.
+> Read CLAUDE.md, SAFESEND_PROJECT_BRIEF.md and documentation/architecture.md. Plan only the Saturday evening block from section 13 as a list of small pull requests, each with its coder agent and expected risk. Show me the list in ten lines or fewer and wait. After I agree, use the ship-change skill for the first one.
