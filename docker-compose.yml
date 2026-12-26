@@ -67,6 +67,26 @@ services:
     mem_limit: 1g
     stop_grace_period: 30s
 
+  wallet:
+    build: ./wallet-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet_db
+      SPRING_DATASOURCE_USERNAME: wallet_user
+      SPRING_DATASOURCE_PASSWORD: ${WALLET_DB_PASSWORD:?is required, see .env.example}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    # Not Kafka: the wallet accepts payments without it and sends the events later.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 640m
+
 volumes:
   postgres-data:
   kafka-data:

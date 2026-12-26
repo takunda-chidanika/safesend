@@ -1,0 +1,72 @@
+package com.safesend.wallet.controller;
+
+import com.safesend.wallet.dto.AccountResponse;
+import com.safesend.wallet.dto.TransferRequest;
+import com.safesend.wallet.dto.TransferResponse;
+import com.safesend.wallet.service.AccountService;
+import com.safesend.wallet.service.TransferService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@ApiResponse(responseCode = "400", description = "Invalid input or unknown API version", content = @Content(
+        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "404", description = "Not found", content = @Content(
+        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "500", description = "Something went wrong, a retry with the same key is safe", content =
+        @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@RequestMapping(path = "/api", version = "1")
+class WalletController {
+
+    private final TransferService transfers;
+    private final AccountService accounts;
+
+    WalletController(TransferService transfers, AccountService accounts) {
+        this.transfers = transfers;
+        this.accounts = accounts;
+    }
+
+    @ApiResponse(responseCode = "409", description = "The key was used for a different payment", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "422", description = "Not enough money, or the same account twice", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+    @PostMapping("/transfers")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    TransferResponse requestTransfer(
+            @RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String idempotencyKey,
+            @Valid @RequestBody TransferRequest request) {
+        return transfers.request(request, idempotencyKey);
+    }
+
+    @ResponseStatus(HttpStatus.OK)
+    @GetMapping("/transfers/{id}")
+    TransferResponse transfer(@PathVariable UUID id) {
+        return transfers.find(id).orElseThrow(() -> notFound("Transfer not found"));
+    }
+
+    @ResponseStatus(HttpStatus.OK)
+    @GetMapping("/accounts/{id}")
+    AccountResponse account(@PathVariable UUID id) {
+        return accounts.find(id).orElseThrow(() -> notFound("Account not found"));
+    }
+
+    private static ResponseStatusException notFound(String message) {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, message);
+    }
+}

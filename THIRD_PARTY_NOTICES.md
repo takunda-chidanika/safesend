@@ -19,6 +19,14 @@ This is the planned list. Licences can change between versions, so confirm each 
 | FastAPI | MIT | No |
 | Excalifont, Lilita One and Nunito fonts (embedded in `documentation/system-design.svg`) | SIL Open Font License 1.1 | No |
 | Testcontainers, ArchUnit (tests only) | MIT, Apache 2.0 | No |
+| json-schema-validator by networknt (tests only) | Apache 2.0 | Yes, 3.0.9 |
+| JUnit (tests only) | EPL 2.0 | Yes, 6.1.3 |
+| Apache Tomcat, HikariCP, Jackson, Micrometer (inside Spring Boot) | Apache 2.0 | No |
+| Logback (inside Spring Boot) | EPL 2.0 or LGPL 2.1, used under EPL | Yes, 1.6.8 |
+| AspectJ Weaver (inside Spring Boot) | EPL 2.0 | Yes, 1.9.27 |
+| Jakarta Annotations and Transactions APIs (inside Spring Boot) | EPL 2.0 or GPL 2.0 with Classpath Exception, used under EPL | Yes, 3.0.0 and 2.0.1 |
+| springdoc-openapi with Swagger UI | Apache 2.0 | No |
+| PostgreSQL JDBC driver | BSD 2-Clause | Yes, 42.7.15 |
 | Python image, jsonschema (contract check only) | PSF License 2.0, MIT | No |
 
 Product names belong to their owners. Using them here does not suggest endorsement.

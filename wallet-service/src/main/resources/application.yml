@@ -1,0 +1,41 @@
+# The database and Kafka addresses come from the environment, see docker-compose.yml.
+spring:
+  application:
+    name: wallet-service
+  datasource:
+    hikari:
+      data-source-properties:
+        # Otherwise a failed insert puts the whole row in the log, with its account number.
+        logServerErrorDetail: false
+  mvc:
+    apiversion:
+      use:
+        header: API-Version
+      # For callers that send no version. Never raise it, because that would change the API under them.
+      default: 1
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Milliseconds. The relay waits at most this long for one event, then tries it again.
+        max.block.ms: 10000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
+
+springdoc:
+  default-produces-media-type: application/json
+
+wallet:
+  relay:
+    delay: 500ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
