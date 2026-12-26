@@ -15,4 +15,18 @@ public record Account(UUID id, AccountNumber number, Money balance, Money reserv
         }
         return new Account(id, number, balance, reserved.plus(amount));
     }
+
+    /** Pays money that was reserved before. Money refuses to go below zero, so nothing else can be spent. */
+    public Account pay(Money amount) {
+        return new Account(id, number, balance.minus(amount), reserved.minus(amount));
+    }
+
+    public Account receive(Money amount) {
+        return new Account(id, number, balance.plus(amount), reserved);
+    }
+
+    /** Makes reserved money available again. */
+    public Account release(Money amount) {
+        return new Account(id, number, balance, reserved.minus(amount));
+    }
 }

@@ -38,6 +38,10 @@ public class TransferEntity {
         createdAt = transfer.createdAt();
     }
 
+    public void setStatus(TransferStatus status) {
+        this.status = status;
+    }
+
     public Transfer toDomain() {
         return new Transfer(id, senderAccountId, recipientAccountId, new Money(amount), status, idempotencyKey, createdAt);
     }

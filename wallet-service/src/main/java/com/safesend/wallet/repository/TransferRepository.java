@@ -26,4 +26,8 @@ public class TransferRepository {
     public void add(Transfer transfer) {
         rows.save(new TransferEntity(transfer));
     }
+
+    public void saveStatus(Transfer transfer) {
+        rows.findById(transfer.id()).orElseThrow().setStatus(transfer.status());
+    }
 }

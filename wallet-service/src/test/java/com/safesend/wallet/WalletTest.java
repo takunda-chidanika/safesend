@@ -15,6 +15,8 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
@@ -41,6 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
 public abstract class WalletTest {
 
     protected static final String TOPIC = "transfer.requested";
+    protected static final String SCORED = "transfer.scored";
+    protected static final int PARTITIONS = 6;
 
     @ServiceConnection
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7-alpine3.25");
@@ -51,6 +55,11 @@ public abstract class WalletTest {
     static {
         POSTGRES.start();
         KAFKA.start();
+        // As in infra/kafka/create-topics.sh. Left to the broker, the topic would get a single partition.
+        try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
+            admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1))).all().toCompletionStage()
+                    .toCompletableFuture().join();
+        }
     }
 
     protected static final JsonMapper JSON = new JsonMapper();
@@ -134,6 +143,36 @@ public abstract class WalletTest {
 
     protected String reserved(TestAccount account) {
         return db.sql("SELECT reserved::text FROM accounts WHERE id = ?").param(account.id()).query(String.class).single();
+    }
+
+    protected String balance(TestAccount account) {
+        return db.sql("SELECT balance::text FROM accounts WHERE id = ?").param(account.id()).query(String.class).single();
+    }
+
+    /** Pays through the API and returns the ID of the accepted transfer. */
+    protected UUID pending(TestAccount sender, TestAccount recipient, String amount) {
+        HttpResponse<String> response = pay(sender, recipient, amount, newKey());
+        if (response.statusCode() != 202) {
+            throw new IllegalStateException("The payment was not accepted: " + response.body());
+        }
+        return UUID.fromString(json(response).get("id").asString());
+    }
+
+    protected String status(UUID transferId) {
+        return db.sql("SELECT status FROM transfers WHERE id = ?").param(transferId).query(String.class).single();
+    }
+
+    /** What the audit log says about the fraud decisions for this transfer, oldest first. */
+    protected List<String> settlements(UUID transferId) {
+        return db.sql("""
+                SELECT outcome FROM audit_log WHERE entity_id = ? AND action = 'APPLY_FRAUD_DECISION' ORDER BY id""")
+                .param(transferId).query(String.class).list();
+    }
+
+    protected List<String> ledger(UUID transferId) {
+        return db.sql("""
+                SELECT direction || ' ' || account_id || ' ' || amount FROM ledger_entries
+                WHERE transfer_id = ? ORDER BY id""").param(transferId).query(String.class).list();
     }
 
     protected int transfersOf(TestAccount sender) {
