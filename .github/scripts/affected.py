@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Prints which parts of the monorepo CI must build. Unknown paths build everything.
+"""Prints which parts of the monorepo CI must build. Shared and unknown paths build everything,
+and also check the databases, Kafka and event contracts.
 
 Usage: git diff --name-only BASE HEAD | affected.py
 """
@@ -13,7 +14,7 @@ NO_BUILD_FILES = {"LICENSE", ".gitignore"}
 
 
 def affected(paths: list[str]) -> dict:
-    services = set()
+    services, platform = set(), False
     for path in paths:
         top, _, rest = path.partition("/")
         if rest and top in JAVA + OTHER:
@@ -22,9 +23,12 @@ def affected(paths: list[str]) -> dict:
             continue
         else:
             services.update(JAVA + OTHER)
+            platform = True
     if not paths:
         services.update(JAVA + OTHER)
-    return {"java": [name for name in JAVA if name in services], **{name.split("-")[0]: name in services for name in OTHER}}
+        platform = True
+    return {"java": [name for name in JAVA if name in services], **{name.split("-")[0]: name in services for name in OTHER},
+            "platform": platform}
 
 
 if __name__ == "__main__":
