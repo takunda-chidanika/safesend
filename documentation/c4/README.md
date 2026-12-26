@@ -1,4 +1,6 @@
-# System design
+# C4 diagrams
+
+For the one-page picture, see `documentation/system-design.png`. It leaves out the gateway reading the old versus new comparison from the fraud service, and services fetching login keys.
 
 | Diagram | Question it answers |
 |---|---|

@@ -72,7 +72,7 @@ If step 3 lets the merge through, stop and fix the setup before building anythin
 
 1. Scan the full Git history for secrets and real company names, and check old pull requests and Actions logs.
 2. Confirm that your employment, client and study agreements let you own and publish this code.
-3. Choose a licence. MIT is short and permissive. Apache 2.0 is also permissive and adds patent terms. Keeping all rights reserved lets people read the code but not reuse it. Then update `LICENSE` and `CONTRIBUTING.md`.
+3. The licence is MIT, so anyone may use, change and sell the code if they keep the copyright notice. Check you are happy with that, because copies already shared keep it.
 4. Confirm every row in `THIRD_PARTY_NOTICES.md`.
 5. Update `legal/` and `SECURITY.md`, and turn on private vulnerability reporting.
 6. Make it public, then run `bash scripts/setup_github.sh` again straight away and repeat the four checks above.

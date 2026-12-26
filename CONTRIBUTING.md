@@ -10,4 +10,4 @@ The repository is private, so contributions are by invitation.
 6. Say when AI tools wrote a meaningful part of the change. You remain responsible for it.
 7. Never include real customer data, secrets, or code or documents that belong to an employer or client.
 
-Terms for outside contributions will be set when a public licence is chosen. Until then, none are accepted.
+By contributing, you agree that your work is released under the MIT licence in `LICENSE`.

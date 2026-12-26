@@ -13,6 +13,7 @@ This is the planned list. Licences can change between versions, so confirm each 
 | NGINX | BSD 2-Clause | No |
 | Angular | MIT | No |
 | FastAPI | MIT | No |
+| Inter font (embedded in `documentation/system-design.svg`) | SIL Open Font License 1.1 | No |
 | Testcontainers, ArchUnit (tests only) | MIT, Apache 2.0 | No |
 
 Product names belong to their owners. Using them here does not suggest endorsement.
