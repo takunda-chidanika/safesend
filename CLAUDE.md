@@ -36,3 +36,4 @@ Read `SAFESEND_PROJECT_BRIEF.md` for what to build, `documentation/architecture.
 14. Agents may point out a problem in `LICENSE`, `legal/` or `policies/`, but wording changes there are always high risk. Never mark a control as done without proof.
 15. Ask before adding a dependency under GPL, AGPL, SSPL, a source available licence, or no licence.
 16. Explain each distributed systems decision in two or three sentences, so Takunda learns it.
+17. Every business action is written to the insert-only `audit_log` of the service that performs it: who, what, which record, the result, when and the correlation ID. A change and its audit entry are saved in the same transaction. Refused attempts are recorded too. Never put names, full account numbers, tokens or request bodies in it. A pull request that adds an action also adds its audit entry and a test for it.

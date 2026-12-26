@@ -200,15 +200,15 @@ Every event uses the same envelope:
 
 | Database | Tables |
 |---|---|
-| wallet_db | accounts, transfers, ledger_entries, outbox, processed_events |
-| fraud_db | transfer_history, decisions (old and new result for each transfer) |
+| wallet_db | accounts, transfers, ledger_entries, audit_log, outbox, processed_events |
+| fraud_db | transfer_history, decisions (old and new result for each transfer), audit_log |
 | case_db | cases, case_notes, audit_log, ai_calls, outbox, processed_events |
 
 - Available balance = balance minus reserved.
 - Each completed transfer writes two ledger entries, one debit and one credit. Entries are never updated or deleted.
 - Lock both account rows in ID order when completing a transfer, to avoid deadlocks.
 - `processed_events` has a unique key on `eventId`, inserted in the same transaction as the change.
-- `audit_log` records who did what and when. The application only ever inserts into it.
+- Each service has its own `audit_log`, which records who did what, to which record, with what result and when. This covers every business action, including refused ones. The application only ever inserts into it.
 - Account numbers are masked in logs and on screen, showing the last four digits only.
 - Fraud keeps its own transfer history, built from events. It never reads the wallet database.
 

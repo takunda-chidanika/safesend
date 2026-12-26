@@ -7,17 +7,18 @@ Every backend service uses the same Spring Boot layout and the same dependency d
 ```text
 wallet-service/src/main/java/com/safesend/wallet/
   WalletApplication.java
-  config/             Spring configuration, security, Kafka setup
   controller/         REST endpoints, thin
-    dto/              request and response records
-  service/            use cases, transactions
-    port/             interfaces for what the use cases need
+  dto/                request and response records
+  service/            interfaces of the use cases
+    impl/             their implementations, with the transactions
   domain/             business rules and types, plain Java
-  repository/         implements ports with Spring Data JPA
-    entity/           JPA entities
-  messaging/          Kafka listeners and publishers
+  enums/              enums, plain Java
+  repository/         reads and saves data, with Spring Data JPA inside
+  entity/             JPA entities, used only by repository
+  messaging/          Kafka listeners and the outbox relay
   client/             calls to other services
   exception/          maps errors to HTTP problem details
+  config/             Spring configuration, security, Kafka setup
 ```
 
 Tests mirror the same packages under `src/test/java`. Migrations live in `src/main/resources/db/migration`.
@@ -51,16 +52,23 @@ fraud-service/tests/
 
 ## Who may depend on whom
 
+A request goes `controller` to `service` to `repository` to `entity`. Services call the repository classes directly.
+
 | Layer | May use |
 |---|---|
-| domain | Only itself and the standard library |
-| service | domain, its own ports |
-| controller | service, domain |
-| messaging | service, domain |
-| repository, client | service.port, domain |
+| enums | Only the standard library |
+| domain | enums |
+| dto, entity | domain, enums |
+| repository | entity, domain, enums |
+| client | domain, enums |
+| service | repository, client, dto, domain, enums |
+| controller | service, dto, domain, enums |
+| messaging | service, domain, enums, and the outbox in repository |
 | config | Everything, to wire it together |
 
-The direction always points towards `domain`. The architecture tests in `documentation/templates/` enforce this. Copy one into each service when the service is created.
+The money rules in `domain` know nothing about Spring, HTTP or the database. The architecture tests in `documentation/templates/` enforce this. Copy one into each service when the service is created.
+
+The Python service keeps `service/port/`, and its own template checks that.
 
 ## Clean code rules
 
@@ -71,5 +79,6 @@ The direction always points towards `domain`. The architecture tests in `documen
 - Domain objects protect their own rules, so an invalid transfer cannot be created.
 - No empty catch blocks, no swallowed errors, no `null` returned for a missing value.
 - Comments explain why, not what.
-- Add an interface only where there is a port to cross. No layers for their own sake.
+- Each service is an interface in `service/` with its class in `service/impl/`, and callers use only the interface. Elsewhere, add an interface only when it has two implementations.
+- REST endpoints use the API versioning built into Spring, with the `API-Version` header. A breaking change is a new version beside the old one.
 - Test behaviour, not private methods.

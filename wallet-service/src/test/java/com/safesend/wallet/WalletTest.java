@@ -1,0 +1,169 @@
+package com.safesend.wallet;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * One wallet with real PostgreSQL and Kafka, shared by every test class. Each test opens its own accounts, so
+ * nothing is cleaned up. The relay's timer is set to a day, so a test decides when events are sent.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "wallet.relay.delay=1d",
+        "spring.kafka.producer.properties[max.block.ms]=3000",
+        "spring.kafka.producer.properties[request.timeout.ms]=2000",
+        "spring.kafka.producer.properties[delivery.timeout.ms]=3000"})
+public abstract class WalletTest {
+
+    protected static final String TOPIC = "transfer.requested";
+
+    @ServiceConnection
+    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7-alpine3.25");
+
+    @ServiceConnection
+    protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
+
+    static {
+        POSTGRES.start();
+        KAFKA.start();
+    }
+
+    protected static final JsonMapper JSON = new JsonMapper();
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    protected JdbcClient db;
+
+    protected record TestAccount(UUID id, String number) { }
+
+    protected TestAccount openAccount(String balance) {
+        var account = new TestAccount(UUID.randomUUID(),
+                String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 10_000_000_000L)));
+        db.sql("""
+                INSERT INTO accounts (id, owner_id, account_number, opening_balance, balance)
+                VALUES (?, ?, ?, ?::numeric, ?::numeric)""")
+                .params(account.id(), UUID.randomUUID(), account.number(), balance, balance).update();
+        return account;
+    }
+
+    protected static String body(UUID sender, String recipientNumber, String amount) {
+        return """
+                {"senderAccountId": "%s", "recipientAccountNumber": "%s", "amount": "%s", "currency": "ZAR"}"""
+                .formatted(sender, recipientNumber, amount);
+    }
+
+    protected HttpResponse<String> pay(TestAccount sender, TestAccount recipient, String amount, String key) {
+        return post(body(sender.id(), recipient.number(), amount), key);
+    }
+
+    protected HttpResponse<String> post(String body, String key) {
+        return send(HttpRequest.newBuilder(uri("/api/transfers")).header("Content-Type", "application/json")
+                .header("Idempotency-Key", key).POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
+    protected HttpResponse<String> get(String path) {
+        return send(HttpRequest.newBuilder(uri(path)).build());
+    }
+
+    protected URI uri(String path) {
+        return URI.create("http://localhost:" + port + path);
+    }
+
+    protected static HttpResponse<String> send(HttpRequest request) {
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    protected static JsonNode json(HttpResponse<String> response) {
+        return JSON.readTree(response.body());
+    }
+
+    protected static String newKey() {
+        return UUID.randomUUID().toString();
+    }
+
+    /** Starts all calls at the same moment and returns their results. */
+    protected static <T> List<T> together(List<Callable<T>> calls) throws Exception {
+        var start = new CyclicBarrier(calls.size());
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<T>> results = calls.stream().map(call -> threads.submit(() -> {
+                start.await();
+                return call.call();
+            })).toList();
+            var values = new ArrayList<T>();
+            for (Future<T> result : results) {
+                values.add(result.get());
+            }
+            return values;
+        }
+    }
+
+    protected String reserved(TestAccount account) {
+        return db.sql("SELECT reserved::text FROM accounts WHERE id = ?").param(account.id()).query(String.class).single();
+    }
+
+    protected int transfersOf(TestAccount sender) {
+        return db.sql("SELECT count(*) FROM transfers WHERE sender_account_id = ?").param(sender.id())
+                .query(Integer.class).single();
+    }
+
+    protected List<String> outboxPayloads(TestAccount sender) {
+        return db.sql("SELECT payload FROM outbox WHERE message_key = ? ORDER BY id").param(sender.id().toString())
+                .query(String.class).list();
+    }
+
+    /** Everything this sender has in Kafka, read from the start up to the current end. */
+    protected static List<String> published(TestAccount sender) {
+        Map<String, Object> config = Map.of("bootstrap.servers", KAFKA.getBootstrapServers());
+        try (var consumer = new KafkaConsumer<>(config, new StringDeserializer(), new StringDeserializer())) {
+            List<TopicPartition> partitions = consumer.partitionsFor(TOPIC).stream()
+                    .map(partition -> new TopicPartition(TOPIC, partition.partition())).toList();
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            var ends = consumer.endOffsets(partitions);
+            var values = new ArrayList<String>();
+            while (partitions.stream().anyMatch(partition -> consumer.position(partition) < ends.get(partition))) {
+                for (ConsumerRecord<String, String> event : consumer.poll(Duration.ofSeconds(1))) {
+                    if (sender.id().toString().equals(event.key())) {
+                        values.add(event.value());
+                    }
+                }
+            }
+            return values;
+        }
+    }
+}
