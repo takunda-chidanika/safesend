@@ -28,7 +28,7 @@ class AuditLogTest extends WalletTest {
 
         assertThat(entries).extracting(Entry::outcome).containsExactly("ACCEPTED", "REPLAYED");
         assertThat(entries).allSatisfy(entry -> {
-            assertThat(entry.actor()).isEqualTo("UNAUTHENTICATED");
+            assertThat(entry.actor()).isEqualTo(customer.toString());
             assertThat(entry.action()).isEqualTo("REQUEST_TRANSFER");
             assertThat(entry.entityType()).isEqualTo("TRANSFER");
             assertThat(entry.reasonCode()).isNull();
@@ -57,7 +57,7 @@ class AuditLogTest extends WalletTest {
         assertThat(entriesFor(sender.id())).allSatisfy(entry -> {
             assertThat(entry.outcome()).isEqualTo("REFUSED");
             assertThat(entry.entityType()).isEqualTo("ACCOUNT");
-            assertThat(entry.actor()).isEqualTo("UNAUTHENTICATED");
+            assertThat(entry.actor()).isEqualTo(customer.toString());
         });
     }
 

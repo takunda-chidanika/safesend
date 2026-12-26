@@ -27,6 +27,13 @@ class ArchitectureTest {
                     "..controller..", "..messaging..", "..config..", "..exception..")
             .allowEmptyShould(true);
 
+    /** The user ID travels as an ordinary parameter. A service that reads it from Spring Security would fail for Kafka. */
+    @ArchTest
+    static final ArchRule onlyTheEdgeKnowsSpringSecurity = noClasses()
+            .that().resideOutsideOfPackages("..controller..", "..exception..", "..config..")
+            .should().dependOnClassesThat().resideInAnyPackage("org.springframework.security..", "com.nimbusds..")
+            .allowEmptyShould(true);
+
     @ArchTest
     static final ArchRule requestsGoThroughServices = noClasses()
             .that().resideInAnyPackage("..controller..", "..dto..")

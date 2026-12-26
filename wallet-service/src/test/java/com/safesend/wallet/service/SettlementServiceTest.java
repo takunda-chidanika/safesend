@@ -39,7 +39,7 @@ class SettlementServiceTest extends WalletTest {
     @BeforeEach
     void openTwoAccounts() {
         sender = openAccount("1000.00");
-        recipient = openAccount("1000.00");
+        recipient = openAccount(UUID.randomUUID(), "1000.00");
     }
 
     @Test

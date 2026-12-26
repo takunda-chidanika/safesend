@@ -1,7 +1,9 @@
 package com.safesend.wallet.config;
 
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +23,8 @@ import tools.jackson.databind.type.LogicalType;
 
 @Configuration
 @OpenAPIDefinition(info = @Info(title = "SafeSend wallet", version = "1",
-        description = "Demo, no real money. There is no login yet, so never publish this service."))
+        description = "Demo, no real money. Every call needs an access token of a customer."))
+@SecurityScheme(name = "token", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 @EnableScheduling
 class WalletConfiguration {
 

@@ -6,10 +6,9 @@ import static org.awaitility.Awaitility.await;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
-import com.safesend.wallet.WalletApplication;
+import com.safesend.wallet.TestKeycloak;
 import com.safesend.wallet.WalletTest;
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,10 +28,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.kafka.core.KafkaTemplate;
 
@@ -175,8 +172,7 @@ class TransferScoredListenerTest extends WalletTest {
     @ValueSource(strings = {"kafka.invalid:9092", "127.0.0.1:1"})
     void theWalletStartsAndAcceptsPaymentsWhileKafkaIsDown(String address) {
         try (var other = startWallet(address, "wallet-service")) {
-            int port = ((ServletWebServerApplicationContext) other).getWebServer().getPort();
-            var response = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/transfers"))
+            var response = send(as(customerToken(customer), uri(other, "/api/transfers"))
                     .header("Content-Type", "application/json").header("Idempotency-Key", newKey())
                     .POST(HttpRequest.BodyPublishers.ofString(body(sender.id(), recipient.number(), "1.00"))).build());
 
@@ -185,11 +181,8 @@ class TransferScoredListenerTest extends WalletTest {
     }
 
     private static ConfigurableApplicationContext startWallet(String kafka, String group) {
-        return new SpringApplicationBuilder(WalletApplication.class).run(
-                "--server.port=0", "--wallet.relay.delay=1d", "--spring.kafka.bootstrap-servers=" + kafka,
-                "--spring.kafka.consumer.group-id=" + group, "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
-                "--spring.datasource.username=" + POSTGRES.getUsername(),
-                "--spring.datasource.password=" + POSTGRES.getPassword());
+        return startWallet("--spring.kafka.bootstrap-servers=" + kafka, "--spring.kafka.consumer.group-id=" + group,
+                "--" + ISSUER_PROPERTY + "=" + TestKeycloak.ISSUER, "--" + KEYS_PROPERTY + "=" + KEYCLOAK.keysUrl());
     }
 
     /**

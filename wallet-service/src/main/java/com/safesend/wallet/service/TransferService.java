@@ -13,7 +13,8 @@ public interface TransferService {
      *
      * @throws com.safesend.wallet.domain.TransferRefused if a business rule says no. Nothing is changed.
      */
-    TransferResponse request(TransferRequest request, String idempotencyKey);
+    TransferResponse request(UUID userId, TransferRequest request, String idempotencyKey);
 
-    Optional<TransferResponse> find(UUID id);
+    /** Empty for an unknown transfer, and for one that someone else sent. That one is also recorded in the audit log. */
+    Optional<TransferResponse> find(UUID userId, UUID id);
 }

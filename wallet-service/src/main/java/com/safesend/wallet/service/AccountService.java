@@ -6,5 +6,6 @@ import java.util.UUID;
 
 public interface AccountService {
 
-    Optional<AccountResponse> find(UUID id);
+    /** Empty for an unknown account, and for someone else's. That one is also recorded in the audit log. */
+    Optional<AccountResponse> find(UUID userId, UUID id);
 }

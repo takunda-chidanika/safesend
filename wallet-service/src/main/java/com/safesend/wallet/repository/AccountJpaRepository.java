@@ -10,6 +10,10 @@ interface AccountJpaRepository extends Repository<AccountEntity, UUID> {
 
     Optional<AccountEntity> findById(UUID id);
 
+    Optional<AccountEntity> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    boolean existsById(UUID id);
+
     Optional<AccountEntity> findByAccountNumber(String accountNumber);
 
     /**
@@ -18,4 +22,7 @@ interface AccountJpaRepository extends Repository<AccountEntity, UUID> {
      */
     @Query(value = "SELECT * FROM accounts WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
     Optional<AccountEntity> lockById(UUID id);
+
+    @Query(value = "SELECT * FROM accounts WHERE id = :id AND owner_id = :ownerId FOR NO KEY UPDATE", nativeQuery = true)
+    Optional<AccountEntity> lockByIdAndOwnerId(UUID id, UUID ownerId);
 }

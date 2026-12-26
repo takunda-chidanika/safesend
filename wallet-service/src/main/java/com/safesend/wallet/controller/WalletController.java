@@ -8,12 +8,15 @@ import com.safesend.wallet.service.TransferService;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,10 +30,17 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @ApiResponse(responseCode = "400", description = "Invalid input or unknown API version", content = @Content(
         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
-@ApiResponse(responseCode = "404", description = "Not found", content = @Content(
+@ApiResponse(responseCode = "401", description = "No valid access token", content = @Content(
+        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "403", description = "The role customer is missing", content = @Content(
+        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "404", description = "Not found, or it belongs to someone else", content = @Content(
         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
 @ApiResponse(responseCode = "500", description = "Something went wrong, a retry with the same key is safe", content =
         @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@ApiResponse(responseCode = "503", description = "The token cannot be checked right now", content = @Content(
+        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+@SecurityRequirement(name = "token")
 @RequestMapping(path = "/api", version = "1")
 class WalletController {
 
@@ -49,21 +59,27 @@ class WalletController {
     @PostMapping("/transfers")
     @ResponseStatus(HttpStatus.ACCEPTED)
     TransferResponse requestTransfer(
+            @AuthenticationPrincipal Jwt user,
             @RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
-        return transfers.request(request, idempotencyKey);
+        return transfers.request(id(user), request, idempotencyKey);
     }
 
     @ResponseStatus(HttpStatus.OK)
     @GetMapping("/transfers/{id}")
-    TransferResponse transfer(@PathVariable UUID id) {
-        return transfers.find(id).orElseThrow(() -> notFound("Transfer not found"));
+    TransferResponse transfer(@AuthenticationPrincipal Jwt user, @PathVariable UUID id) {
+        return transfers.find(id(user), id).orElseThrow(() -> notFound("Transfer not found"));
     }
 
     @ResponseStatus(HttpStatus.OK)
     @GetMapping("/accounts/{id}")
-    AccountResponse account(@PathVariable UUID id) {
-        return accounts.find(id).orElseThrow(() -> notFound("Account not found"));
+    AccountResponse account(@AuthenticationPrincipal Jwt user, @PathVariable UUID id) {
+        return accounts.find(id(user), id).orElseThrow(() -> notFound("Account not found"));
+    }
+
+    /** The only source of the user ID. One from a header or body would be a claim, not a fact. */
+    private static UUID id(Jwt user) {
+        return UUID.fromString(user.getSubject());
     }
 
     private static ResponseStatusException notFound(String message) {

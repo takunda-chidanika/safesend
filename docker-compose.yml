@@ -67,6 +67,51 @@ services:
     mem_limit: 1g
     stop_grace_period: 30s
 
+  # Development mode over HTTP, for a local demo. This is not production security.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    # Imports the realm only if it does not exist. infra/keycloak/README.md says how to import a change.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # The browser's address. Every token names it as issuer, whatever address the caller used.
+      KC_HOSTNAME: http://localhost:8080/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak_db
+      KC_DB_USERNAME: keycloak_user
+      # KCRAW_ instead of KC_, or Keycloak would change a password that contains a $ sign or a backslash.
+      KCRAW_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?is required, see .env.example}
+      # The default of 100 could take every connection that PostgreSQL has.
+      KC_DB_POOL_MAX_SIZE: 20
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KCRAW_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required, see .env.example}
+      # Fill the placeholders in the realm file.
+      DEMO_CUSTOMER_PASSWORD: ${DEMO_CUSTOMER_PASSWORD:?is required, see .env.example}
+      DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:?is required, see .env.example}
+    volumes:
+      - ./infra/keycloak/safesend-realm.json:/opt/keycloak/data/import/safesend-realm.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Health is on the management port. The image has no curl or wget, so bash opens the connection.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.0\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+      start_interval: 2s
+    mem_limit: 1g
+
   wallet:
     build: ./wallet-service
     environment:
@@ -74,7 +119,11 @@ services:
       SPRING_DATASOURCE_USERNAME: wallet_user
       SPRING_DATASOURCE_PASSWORD: ${WALLET_DB_PASSWORD:?is required, see .env.example}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # The name inside every token, and the address where the wallet fetches the public keys.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
     # Not Kafka: the wallet accepts payments without it and sends the events later.
+    # Not Keycloak: the wallet fetches the keys when it first needs them.
     depends_on:
       postgres:
         condition: service_healthy

@@ -17,6 +17,10 @@ public class AccountEntity {
     @Id
     private UUID id;
 
+    /** Used only in queries, which ask for the account of one owner. */
+    @Column(updatable = false)
+    private UUID ownerId;
+
     @Column(updatable = false)
     private String accountNumber;
 

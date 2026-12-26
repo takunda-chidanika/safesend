@@ -19,6 +19,15 @@ public class TransferRepository {
         return rows.findById(id).map(TransferEntity::toDomain);
     }
 
+    /** Empty for someone else's transfer, as for an unknown one. */
+    public Optional<Transfer> findSentBy(UUID userId, UUID id) {
+        return rows.findSentBy(userId, id).map(TransferEntity::toDomain);
+    }
+
+    public boolean exists(UUID id) {
+        return rows.existsById(id);
+    }
+
     public Optional<Transfer> find(UUID senderAccountId, String idempotencyKey) {
         return rows.findBySenderAccountIdAndIdempotencyKey(senderAccountId, idempotencyKey).map(TransferEntity::toDomain);
     }

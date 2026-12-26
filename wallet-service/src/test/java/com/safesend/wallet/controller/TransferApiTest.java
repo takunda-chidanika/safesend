@@ -61,7 +61,7 @@ class TransferApiTest extends WalletTest {
     @Test
     void twoCustomersPayingEachOtherDoNotDeadlock() throws Exception {
         TestAccount one = openAccount("1000.00");
-        TestAccount two = openAccount("1000.00");
+        TestAccount two = openAccount(UUID.randomUUID(), "1000.00");
         List<Callable<Integer>> calls = IntStream.range(0, 40).<Callable<Integer>>mapToObj(i -> i % 2 == 0
                 ? () -> pay(one, two, "1.00", newKey()).statusCode()
                 : () -> pay(two, one, "1.00", newKey()).statusCode()).toList();
@@ -137,7 +137,7 @@ class TransferApiTest extends WalletTest {
     @Test
     void theSameKeyBelongsToEachSenderSeparately() {
         TestAccount one = openAccount("10.00");
-        TestAccount two = openAccount("10.00");
+        TestAccount two = openAccount(UUID.randomUUID(), "10.00");
         String key = newKey();
 
         assertThat(pay(one, two, "1.00", key).statusCode()).isEqualTo(202);
@@ -215,7 +215,7 @@ class TransferApiTest extends WalletTest {
         assertProblem(post("{", newKey()), 400);
         assertProblem(post(valid, "has a space"), 400);
         assertProblem(post(valid, "k".repeat(65)), 400);
-        assertProblem(send(HttpRequest.newBuilder(uri("/api/transfers")).header("Content-Type", "application/json")
+        assertProblem(send(as(customerToken(customer), uri("/api/transfers")).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(valid)).build()), 400);
         assertThat(transfersOf(sender)).isZero();
     }
@@ -293,7 +293,7 @@ class TransferApiTest extends WalletTest {
     }
 
     private HttpResponse<String> postWithVersion(String version, String body) {
-        return send(HttpRequest.newBuilder(uri("/api/transfers")).header("Content-Type", "application/json")
+        return send(as(customerToken(customer), uri("/api/transfers")).header("Content-Type", "application/json")
                 .header("API-Version", version).header("Idempotency-Key", newKey())
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build());
     }
