@@ -1,6 +1,7 @@
 package com.safesend.wallet.exception;
 
 import com.safesend.wallet.domain.TransferRefused;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -8,10 +9,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /** Turns errors into problem details. Never repeats a value from the request, in the answer or in the log. */
@@ -39,11 +42,11 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException error,
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(HandlerMethodValidationException error,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        error.getBody().setProperty("errors", error.getFieldErrors().stream()
-                .map(field -> field.getField() + " " + field.getDefaultMessage()).sorted().toList());
-        return super.handleMethodArgumentNotValid(error, headers, status, request);
+        error.getBody().setProperty("errors", error.getParameterValidationResults().stream()
+                .flatMap(ApiErrorHandler::describe).sorted().toList());
+        return super.handleHandlerMethodValidationException(error, headers, status, request);
     }
 
     @Override
@@ -51,6 +54,13 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
             HttpStatusCode status, WebRequest request) {
         log.info("Request answered with {}, {}", status.value(), error.getClass().getSimpleName());
         return super.handleExceptionInternal(error, body, headers, status, request);
+    }
+
+    /** Only names and fixed messages, because the rejected value may be an account number. */
+    private static Stream<String> describe(ParameterValidationResult result) {
+        String parameter = result.getMethodParameter().getParameterName();
+        return result.getResolvableErrors().stream().map(error ->
+                (error instanceof FieldError field ? field.getField() : parameter) + " " + error.getDefaultMessage());
     }
 
     private static ProblemDetail problem(HttpStatus status, String detail) {

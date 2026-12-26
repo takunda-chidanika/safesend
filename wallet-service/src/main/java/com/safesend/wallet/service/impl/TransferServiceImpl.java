@@ -31,6 +31,8 @@ class TransferServiceImpl implements TransferService {
     private static final String ACTION = "REQUEST_TRANSFER";
     private static final Logger log = LoggerFactory.getLogger(TransferServiceImpl.class);
 
+    private record Result(Transfer transfer, AuditOutcome outcome) { }
+
     private final TransactionOperations transaction;
     private final AccountRepository accounts;
     private final TransferRepository transfers;
@@ -58,15 +60,17 @@ class TransferServiceImpl implements TransferService {
     public TransferResponse request(TransferRequest request, String idempotencyKey) {
         UUID correlationId = UUID.randomUUID();
         try {
-            Transfer transfer = transaction.execute(status -> acceptOrReplay(request, idempotencyKey, correlationId));
-            return TransferResponse.of(transfer, request.recipientNumber());
+            Result result = transaction.execute(status -> acceptOrReplay(request, idempotencyKey, correlationId));
+            // Only now is it committed. Logged earlier, a failed commit would leave a line for a missing payment.
+            log.info("Transfer {} {}, correlation {}", result.transfer().id(), result.outcome(), correlationId);
+            return TransferResponse.of(result.transfer(), request.recipientNumber());
         } catch (TransferRefused refused) {
             recordRefusal(request.senderAccountId(), refused, correlationId);
             throw refused;
         }
     }
 
-    private Transfer acceptOrReplay(TransferRequest request, String idempotencyKey, UUID correlationId) {
+    private Result acceptOrReplay(TransferRequest request, String idempotencyKey, UUID correlationId) {
         // The lock comes first. It makes payments from one account take turns, also two copies of one request.
         Account sender = accounts.lock(request.senderAccountId())
                 .orElseThrow(() -> new TransferRefused(RefusalReason.SENDER_NOT_FOUND));
@@ -82,28 +86,26 @@ class TransferServiceImpl implements TransferService {
         return accept(sender, transfer, correlationId);
     }
 
-    private Transfer accept(Account sender, Transfer transfer, UUID correlationId) {
+    private Result accept(Account sender, Transfer transfer, UUID correlationId) {
         accounts.saveReserved(sender.reserve(transfer.amount()));
         transfers.add(transfer);
         outbox.addTransferRequested(transfer, correlationId);
-        record(transfer, AuditOutcome.ACCEPTED, correlationId);
-        return transfer;
+        return record(transfer, AuditOutcome.ACCEPTED, correlationId);
     }
 
-    private Transfer replay(Transfer existing, TransferRequest request, Optional<UUID> recipientId, UUID correlationId) {
+    private Result replay(Transfer existing, TransferRequest request, Optional<UUID> recipientId, UUID correlationId) {
         boolean sameDetails = existing.amount().equals(request.money())
                 && recipientId.equals(Optional.of(existing.recipientAccountId()));
         if (!sameDetails) {
             throw new TransferRefused(RefusalReason.IDEMPOTENCY_KEY_REUSED);
         }
-        record(existing, AuditOutcome.REPLAYED, correlationId);
-        return existing;
+        return record(existing, AuditOutcome.REPLAYED, correlationId);
     }
 
-    private void record(Transfer transfer, AuditOutcome outcome, UUID correlationId) {
+    private Result record(Transfer transfer, AuditOutcome outcome, UUID correlationId) {
         auditLog.add(new AuditEntry(Instant.now(), ACTOR, ACTION, "TRANSFER", transfer.id(), outcome,
                 Optional.empty(), correlationId));
-        log.info("Transfer {} {}, correlation {}", transfer.id(), outcome, correlationId);
+        return new Result(transfer, outcome);
     }
 
     /**

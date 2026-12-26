@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import tools.jackson.databind.JsonNode;
 
 @ExtendWith(OutputCaptureExtension.class)
 class TransferApiTest extends WalletTest {
@@ -85,6 +86,24 @@ class TransferApiTest extends WalletTest {
         assertThat(transfersOf(sender)).isZero();
         assertThat(outboxPayloads(sender)).isEmpty();
         assertThat(pay(sender, recipient, "100.00", key).statusCode()).isEqualTo(202);
+    }
+
+    @Test
+    void logsAPaymentOnlyAfterItsCommit(CapturedOutput output) {
+        TestAccount sender = openAccount("1000.00");
+        TestAccount recipient = openAccount("0.00");
+        String key = newKey();
+
+        assertProblem(payWhileCommitsFail(sender, recipient, key), 500);
+        assertThat(output.getAll()).contains("INSERT is refused").doesNotContain("ACCEPTED");
+        assertThat(transfersOf(sender)).isZero();
+        assertThat(pay(sender, recipient, "100.00", key).statusCode()).isEqualTo(202);
+        assertThat(output.getAll()).containsOnlyOnce("ACCEPTED");
+
+        assertProblem(payWhileCommitsFail(sender, recipient, key), 500);
+        assertThat(output.getAll()).doesNotContain("REPLAYED");
+        assertThat(pay(sender, recipient, "100.00", key).statusCode()).isEqualTo(202);
+        assertThat(output.getAll()).containsOnlyOnce("REPLAYED");
     }
 
     @Test
@@ -162,6 +181,26 @@ class TransferApiTest extends WalletTest {
 
         assertProblem(post(body, newKey()), 400);
         assertThat(reserved(sender)).isEqualTo("0.00");
+    }
+
+    @Test
+    void namesWhatIsWrongWithoutRepeatingIt() {
+        TestAccount sender = openAccount("1000.00");
+        String recipient = openAccount("0.00").number();
+        String amountError = "amount must be above zero with two decimals, such as 100.00";
+
+        HttpResponse<String> wrongAmount = post(body(sender.id(), recipient, "77.777"), newKey());
+        assertProblem(wrongAmount, 400);
+        assertThat(errors(wrongAmount)).containsExactly(amountError);
+
+        HttpResponse<String> wrongKey = post(body(sender.id(), recipient, "1.00"), "not a key");
+        assertProblem(wrongKey, 400);
+        assertThat(errors(wrongKey)).singleElement().asString().startsWith("idempotencyKey must match");
+
+        HttpResponse<String> bothWrong = post(body(sender.id(), recipient, "77.777"), "not a key");
+        assertThat(errors(bothWrong)).hasSize(2).contains(amountError);
+        assertThat(wrongAmount.body() + wrongKey.body() + bothWrong.body())
+                .doesNotContain("77.777", "not a key", recipient);
     }
 
     @Test
@@ -243,6 +282,22 @@ class TransferApiTest extends WalletTest {
         return send(HttpRequest.newBuilder(uri("/api/transfers")).header("Content-Type", "application/json")
                 .header("API-Version", version).header("Idempotency-Key", newKey())
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
+    /** Every statement succeeds. The deferred trigger refuses only when the transaction commits. */
+    private HttpResponse<String> payWhileCommitsFail(TestAccount sender, TestAccount recipient, String key) {
+        db.sql("""
+                CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON audit_log DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW EXECUTE FUNCTION refuse_change()""").update();
+        try {
+            return pay(sender, recipient, "100.00", key);
+        } finally {
+            db.sql("DROP TRIGGER broken ON audit_log").update();
+        }
+    }
+
+    private static List<String> errors(HttpResponse<String> response) {
+        return json(response).path("errors").valueStream().map(JsonNode::asString).toList();
     }
 
     private static void assertProblem(HttpResponse<String> response, int status) {

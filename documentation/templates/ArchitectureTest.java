@@ -2,6 +2,9 @@
 // Needs the test dependency com.tngtech.archunit:archunit-junit5
 package com.safesend.wallet;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleName;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -49,5 +52,12 @@ class ArchitectureTest {
             .that().resideInAnyPackage("..entity..", "..repository..", "..client..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "..controller..", "..dto..", "..service..", "..messaging..", "..config..", "..exception..")
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule messagingUsesOnlyTheOutbox = noClasses()
+            .that().resideInAPackage("..messaging..")
+            .should().dependOnClassesThat(resideInAPackage("..client..")
+                    .or(resideInAPackage("..repository..").and(not(simpleName("OutboxQueue")))))
             .allowEmptyShould(true);
 }
