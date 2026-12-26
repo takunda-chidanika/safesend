@@ -61,6 +61,10 @@ class SettlementServiceImpl implements SettlementService {
                 .orElseThrow(() -> new IllegalStateException("The decision matches no known transfer"));
         AuditOutcome outcome;
         if (!processedEvents.addIfNew(decision.eventId())) {
+            // A true repeat finds its payment decided. Skipping this one would leave its money reserved forever.
+            if (transfer.isPending()) {
+                throw new IllegalStateException("The event ID was already used for another transfer");
+            }
             outcome = AuditOutcome.REPLAYED;
         } else if (!transfer.isPending()) {
             outcome = AuditOutcome.IGNORED;

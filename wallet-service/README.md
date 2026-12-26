@@ -3,6 +3,8 @@
 Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. When the fraud decision arrives, it moves or releases the money.
 
 > **No login yet.** Anyone on the Docker network can call this service, for any account. That is why it publishes no port. Do not publish one before the token and ownership checks exist.
+>
+> **Kafka has no login either.** Any container on the Docker network could publish a decision. The audit actor `fraud-service` is therefore assumed, not verified.
 
 ## API
 
@@ -39,7 +41,7 @@ The wallet reads `transfer.scored` from Kafka. The event is described in `contra
 | `BLOCK` | The reservation is released | `REJECTED` |
 | `REVIEW` | Stays reserved | `IN_REVIEW` |
 
-- A repeated event changes nothing. Neither does another decision for a payment that is no longer `PENDING`.
+- A repeated event changes nothing. An event ID that was already used for another payment is an error, not a repeat. Another decision for a payment that is no longer `PENDING` changes nothing either.
 - An event that cannot be applied is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
 - While Kafka is down the wallet starts and accepts payments. It settles them when Kafka is back.
 

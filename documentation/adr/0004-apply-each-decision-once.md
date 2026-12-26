@@ -8,7 +8,7 @@
 
 1. Lock both accounts, always in ID order.
 2. Read the transfer. Its accounts and amount must match the event.
-3. Save the `eventId` in `processed_events`. If it is already there, change nothing.
+3. Save the `eventId` in `processed_events`. If it is already there, change nothing. If the transfer is then still `PENDING`, the ID was used for another payment, and that is an error.
 4. If the transfer is no longer `PENDING`, change nothing.
 5. Apply the decision, and write the ledger and the audit entry.
 
@@ -16,7 +16,7 @@
 
 **Why locks in ID order:** two customers paying each other would otherwise each hold one account and wait for the other. The locks also come before reading the transfer, so its status cannot be out of date.
 
-**When a decision cannot be applied** the wallet tries again without end, first after 1 second and later every 30. This covers a database outage, unreadable JSON, an unknown version and details that do not match. Spring's default gives up after some attempts, and the customer's money would stay reserved without anyone noticing.
+**When a decision cannot be applied** the wallet tries again without end, first after 1 second and later every 30. This covers a database outage, unreadable JSON, an unknown version, details that do not match and an event ID used for another payment. Spring's default gives up after some attempts, and the customer's money would stay reserved without anyone noticing.
 
 **Cost:** one bad event holds back the later ones in its partition, about a sixth of the senders. Each partition has its own thread, so the others continue. The log names the topic, partition and offset, never the content.
 

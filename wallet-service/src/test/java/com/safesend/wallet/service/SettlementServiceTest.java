@@ -278,6 +278,25 @@ class SettlementServiceTest extends WalletTest {
         assertRefused(transfer, decision(UUID.randomUUID(), Decision.APPROVE, "100.00"));
     }
 
+    /** Skipped as a repeat, the second payment would stay reserved forever without anyone noticing. */
+    @Test
+    void refusesAnEventIdThatWasUsedForAnotherPayment() {
+        UUID first = pending(sender, recipient, "100.00");
+        UUID second = pending(sender, recipient, "100.00");
+        FraudDecision used = decision(first, Decision.APPROVE, "100.00");
+        settlements.settle(used);
+        List<String> before = snapshot(second);
+
+        assertThatThrownBy(() -> settlements.settle(new FraudDecision(used.eventId(), UUID.randomUUID(), second,
+                sender.id(), recipient.id(), used.amount(), Decision.APPROVE)))
+                .isInstanceOf(IllegalStateException.class).message().doesNotContainPattern("[0-9a-f]{8}-|[0-9][.][0-9]");
+
+        assertThat(status(second)).isEqualTo("PENDING");
+        assertThat(snapshot(second)).isEqualTo(before);
+        assertThat(settlements(second)).isEmpty();
+        assertThat(settlements(first)).containsExactly("COMPLETED");
+    }
+
     @Test
     void movesNothingIfTheRecipientsBalanceWouldBeTooLarge() {
         TestAccount full = openAccount("9999999999999.99");
