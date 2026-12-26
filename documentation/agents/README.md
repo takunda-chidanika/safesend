@@ -52,7 +52,7 @@ Yes, SafeSend uses a harness approach, with the gaps listed below. A harness is 
 - **Improvement habit:** when an agent makes the same mistake twice, add a test or a rule, not only a fix.
 - **Hard blocking:** on a private repository with GitHub Free, GitHub does not physically stop a direct push or merge. The guard catches mistakes, not every command. Once set up, the limited token stops an agent from starting the approval workflow, but it can still push and merge. A ruleset closes this gap, and needs a paid plan or a public repository.
 - **Escalation depends on a label:** when the script says LOW and a reviewer says HIGH, only the `risk:high` label tells the merge gate. If the main session forgets it, the change merges.
-- **Proof:** on GitHub, the gate has merged one LOW change by itself and marked HIGH changes as waiting. The approval workflow has not been used yet, so finish the four checks in `SETUP.md`. They do not test the token, so the owner must check its settings separately. The status of each control is in `policies/security.md`.
+- **Proof:** on GitHub, the gate has merged one LOW change by itself and marked HIGH changes as waiting. The owner then merged two of those with the merge button, which skips the gate's checks. The approval workflow has not been used yet, so finish the four checks in `SETUP.md`. They do not test the token, so the owner must check its settings separately. The status of each control is in `policies/security.md`.
 
 The reviewers are AI agents too. They appear under Checks because that is the part they play.
 
