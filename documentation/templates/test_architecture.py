@@ -4,8 +4,9 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
 ADAPTERS = {"controller", "repository", "messaging", "client", "config", "exception"}
-FRAMEWORKS = {"fastapi", "starlette", "pydantic", "sqlalchemy", "psycopg", "aiokafka", "confluent_kafka", "httpx"}
+FRAMEWORKS = {"fastapi", "starlette", "pydantic", "sqlalchemy", "psycopg", "asyncpg", "aiokafka", "confluent_kafka", "httpx"}
 FORBIDDEN = {
+    "enums": ADAPTERS | {"service", "domain"},
     "domain": ADAPTERS | {"service"},
     "service": ADAPTERS,
     "controller": {"repository", "client"},
@@ -35,7 +36,9 @@ def violations() -> list[str]:
         for module in sorted(imported_modules(path)):
             parts = module.split(".")
             crosses = parts[0] == "app" and len(parts) > 1 and parts[1] in FORBIDDEN.get(layer, set())
-            if crosses or (layer == "domain" and parts[0] in FRAMEWORKS):
+            # As in the Java services: callers use the interface in service/, and only main.py knows the class behind it.
+            hidden = parts[:3] == ["app", "service", "impl"] and path != APP / "main.py" and path.parent != APP / "service" / "impl"
+            if crosses or hidden or (layer in {"domain", "enums"} and parts[0] in FRAMEWORKS):
                 problems.append(f"{path.relative_to(APP)} must not import {module}")
     return problems
 

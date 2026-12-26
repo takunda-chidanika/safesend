@@ -16,7 +16,15 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Angular Material and CDK | MIT | No |
 | Roboto font | SIL Open Font License 1.1 | No |
 | Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
-| FastAPI | MIT | No |
+| FastAPI, with annotated-doc, annotated-types, AnyIO, h11, Pydantic, pydantic-core and typing-inspection | MIT | Yes, 0.168.5 and the versions in `fraud-service/requirements.txt` |
+| Uvicorn, Starlette, Click, idna (fraud service) | BSD 3-Clause | Yes, 0.58.0, 1.11.2, 8.5.1 and 3.22 |
+| aiokafka, asyncpg, OpenTelemetry API (fraud service) | Apache 2.0 | Yes, 0.15.0, 0.32.0 and 1.46.2 |
+| typing-extensions (fraud service) | PSF License 2.0 | Yes, 4.16.0 |
+| pytest, jsonschema, and the MIT libraries they and Testcontainers bring: attrs, charset-normalizer, iniconfig, jsonschema-specifications, pluggy, referencing, rpds-py, urllib3 (fraud tests only) | MIT | Yes, versions in `fraud-service/requirements-dev.txt` |
+| Testcontainers for Python, pytest-asyncio, docker, requests (fraud tests only) | Apache 2.0 | Yes, 4.16.0, 1.5.0, 7.2.0 and 2.34.2 |
+| packaging (fraud tests only) | Apache 2.0 or BSD 2-Clause | Yes, 26.4 |
+| Pygments, wrapt, python-dotenv (fraud tests only) | BSD 2-Clause, BSD 2-Clause, BSD 3-Clause | Yes, 2.21.1, 2.5.2 and 1.2.5 |
+| certifi (fraud tests only) | MPL 2.0 | Yes, 2026.11.20 |
 | Excalifont, Lilita One and Nunito fonts (embedded in `documentation/system-design.svg`) | SIL Open Font License 1.1 | No |
 | Testcontainers, ArchUnit (tests only) | MIT, Apache 2.0 | No |
 | json-schema-validator by networknt (tests only) | Apache 2.0 | Yes, 3.0.9 |
