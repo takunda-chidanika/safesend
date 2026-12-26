@@ -11,7 +11,7 @@ SafeSend is a working name and the bank is fictional. Demo data only: no real mo
 | Skill | Where it shows |
 |---|---|
 | Legacy modernisation | Old and new checks run side by side, then switch over (section 10) |
-| Enterprise Java | Spring Boot, JPA, transactions, outbox |
+| Enterprise Java | Spring Boot on Java 17, 21 and 25, JPA, transactions, outbox |
 | Security | Keycloak, OAuth 2.0 and OpenID Connect, roles, service accounts (section 5) |
 | Availability | Load balancing across gateways and wallets (section 6) |
 | Event-driven integration | Kafka, versioned contracts, dead letter topics |
@@ -63,9 +63,9 @@ flowchart LR
 |---|---|---|
 | load-balancer | NGINX, also serves the Angular build | 1 |
 | keycloak | Keycloak, PostgreSQL | 1 |
-| gateway | Java, Spring Cloud Gateway, Spring Cloud LoadBalancer | 2 |
-| wallet-service | Java, Spring Boot, JPA, Flyway, PostgreSQL | 2 |
-| case-service | Java, Spring Boot, JPA, Flyway, PostgreSQL | 1 |
+| gateway | Java 21, Spring Cloud Gateway, Spring Cloud LoadBalancer | 2 |
+| wallet-service | Java 25, Spring Boot, JPA, Flyway, PostgreSQL | 2 |
+| case-service | Java 17, Spring Boot, JPA, Flyway, PostgreSQL | 1 |
 | fraud-service | Python, FastAPI, PostgreSQL | 1 |
 | Kafka | Single broker, KRaft mode, 6 partitions per topic | 1 |
 
@@ -76,6 +76,8 @@ Only the load balancer is published, on `127.0.0.1:8080`. Everything else stays 
 Use one PostgreSQL container with four databases and four users. Each user can reach only its own database. Set a memory limit on every container, because this is around ten containers on one laptop.
 
 Generate the Spring projects from start.spring.io so the Spring Boot and Spring Cloud versions are compatible. Use Maven. Pin every version and image tag.
+
+Each Java service runs on its own Java version, and all use the same Spring Boot release line. This works because services share only JSON event schemas, never compiled code. The rules are in `documentation/architecture.md` and the reasons in `documentation/adr/0002-java-version-per-service.md`.
 
 ## 3. The main flow
 
@@ -268,6 +270,7 @@ Every screen shows a "Demo, no real money" banner and footer links to the terms 
 
 - [ ] Private repo with the agents and merge gate, following `SETUP.md`
 - [ ] Docker Compose, Kafka, four databases
+- [ ] Wallet created on Java 25 and gateway on Java 21, each with its version check (cases on Java 17 follows on Sunday)
 - [ ] Keycloak with the imported realm, clients, roles and demo users
 - [ ] NGINX in front of two gateways, with token checks in the gateway and wallet
 - [ ] Event schemas
@@ -343,6 +346,7 @@ Use a separate sender for each scenario, with enough balance to cover every tran
 - [ ] Stopping the wallet that runs the relay does not stop events
 - [ ] In SHADOW mode the new rules never change an outcome
 - [ ] Every published event matches its JSON schema
+- [ ] Each Java service builds, tests and runs on its declared Java version, and the build fails on any other
 
 CI fails if any of these fail. Use Testcontainers for the wallet tests, against real PostgreSQL and Kafka.
 
@@ -376,6 +380,8 @@ safesend/
   .env.example
   README.md
 ```
+
+**ADRs written:** one repository (0001) and a Java version per service (0002).
 
 **ADRs to write:** why these service boundaries, why an outbox, why two load balancing layers, why every service checks the token, how the switchover works, and what the AI is not allowed to do.
 

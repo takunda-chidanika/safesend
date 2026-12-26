@@ -22,6 +22,22 @@ wallet-service/src/main/java/com/safesend/wallet/
 
 Tests mirror the same packages under `src/test/java`. Migrations live in `src/main/resources/db/migration`.
 
+## Java versions
+
+| Service | Java |
+|---|---|
+| wallet-service | 25 |
+| gateway | 21 |
+| case-service | 17 |
+
+- Each service has a `.java-version` file holding only the number. `java.version` in its `pom.xml` and the Java version of its container image must match it.
+- Each `pom.xml` uses the Maven Enforcer plugin to require exactly that major version. Without it, a newer JDK can compile code for Java 17 but run the tests on itself, so the tests prove nothing about Java 17.
+- Choose the JDK for each build. On Ubuntu, for the case service: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./mvnw -B verify`. Change the path for the other services.
+- Do not copy newer syntax into an older service. Pattern matching in `switch` and virtual threads became final in Java 21, so the case service cannot use them.
+- Check that the pinned ArchUnit and Testcontainers versions work on each service's Java version.
+
+The reasons are in `documentation/adr/0002-java-version-per-service.md`.
+
 ## Python layout
 
 The fraud service stays in Python because it holds the AI and later the trained model. It uses the same names:

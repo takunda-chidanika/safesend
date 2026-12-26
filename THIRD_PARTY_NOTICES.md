@@ -4,6 +4,7 @@ This is the planned list. Licences can change between versions, so confirm each 
 
 | Software | Expected licence | Confirmed for pinned version |
 |---|---|---|
+| OpenJDK runtime, Eclipse Temurin builds (Java 17, 21 and 25) | GPL 2.0 with Classpath Exception | No |
 | Spring Boot, Spring Cloud Gateway | Apache 2.0 | No |
 | Hibernate ORM | Apache 2.0 or LGPL 2.1, depending on version | No |
 | Flyway Community | Apache 2.0 | No |
