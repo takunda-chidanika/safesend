@@ -1,0 +1,43 @@
+# Event contracts
+
+The only thing the services share. Each file is a self-contained JSON Schema (draft 2020-12), named `<event type>.v<version>.schema.json`, with a valid example in `examples/`.
+
+| Event | Published by | Read by |
+|---|---|---|
+| `transfer.requested` v1 | wallet | fraud |
+| `transfer.scored` v1 | fraud | wallet, cases |
+
+## Rules for every event
+
+- **Partition key:** the Kafka message key is `data.senderAccountId`, so one sender's transfers stay in order within a topic. There is no order between topics.
+- **IDs** are lowercase UUIDs. The same ID in a different case would be a different key and could land on another partition.
+- **`eventId`** is new for each event and stays the same when that event is sent again, so consumers can ignore duplicates. **`correlationId`** is copied from the event that caused this one.
+- **`occurredAt`** is when it happened, not when it was published. Always UTC ending in `Z`.
+- **`amount`** is a string such as `"3000.00"`: exactly two decimals, greater than zero, at most 13 digits before the point. Never a JSON number, because many parsers turn those into floats.
+- **No personal data:** IDs and amounts only. Never names, contact details, full account numbers or tokens.
+
+## Scores and reasons
+
+| `decidedBy` | `score` | `reasons` |
+|---|---|---|
+| `OLD`, under 5000.00 | `null` | `[]` |
+| `OLD`, 5000.00 or more, `REVIEW` | `null` | `["AMOUNT_AT_OR_OVER_LIMIT"]` |
+| `NEW` | integer, 0 or more | Every rule that fired, even if the result is `APPROVE` |
+
+- The old rule has no score. `null` says so, while 0 would claim that it scored the payment as safe.
+- `reasons` is always present. `[]` means no rule fired, so an approval needs no invented "approved" code. `REVIEW` and `BLOCK` need at least one reason.
+- The new rule codes are in section 9 of the brief. The schema checks only their shape, so a new rule does not break old consumers. Show an unknown code as it is, and never fail on it.
+- The schema does not check that the score fits the decision, because the limits are fraud's own business rule.
+
+## Changing an event
+
+The schemas are open: unknown fields are allowed. Services are deployed at different times, so an old consumer must keep working when a producer starts sending a new field.
+
+- **Same version:** add an optional field. Consumers ignore fields they do not know.
+- **New version, in a new file:** remove or rename a field, change its type or meaning, make it required, or add a `decision` or `currency` value. Consumers must support the new version before a producer sends it.
+
+The cost of open schemas is that a misspelt optional field or a leaked name passes. So **producers test strictly**: their tests also refuse any field that is not in the schema. `infra/check_events.py` shows how.
+
+## Checking from Java and Python
+
+Use any validator that supports draft 2020-12, such as `com.networknt:json-schema-validator` or `jsonschema`. Many ignore `format` by default, so the schemas use patterns as well. A schema cannot check that the sender and recipient differ or that a date is real, so services still must.

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "transfer.scored v1",
+  "description": "Fraud decided what must happen to a transfer.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "correlationId", "data"],
+  "properties": {
+    "eventId": { "$ref": "#/$defs/uuid" },
+    "type": { "const": "transfer.scored" },
+    "version": { "const": 1 },
+    "occurredAt": { "$ref": "#/$defs/utcTime" },
+    "correlationId": { "$ref": "#/$defs/uuid" },
+    "data": {
+      "type": "object",
+      "required": [
+        "transferId", "senderAccountId", "recipientAccountId", "amount", "currency",
+        "score", "decision", "decidedBy", "reasons"
+      ],
+      "properties": {
+        "transferId": { "$ref": "#/$defs/uuid" },
+        "senderAccountId": { "$ref": "#/$defs/uuid" },
+        "recipientAccountId": { "$ref": "#/$defs/uuid" },
+        "amount": { "$ref": "#/$defs/amount" },
+        "currency": { "const": "ZAR" },
+        "score": { "type": ["integer", "null"], "minimum": 0 },
+        "decision": { "enum": ["APPROVE", "REVIEW", "BLOCK"] },
+        "decidedBy": { "enum": ["OLD", "NEW"] },
+        "reasons": {
+          "description": "Codes of the rules that fired. Not a closed list, see README.md.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 50, "pattern": "^[A-Z][A-Z0-9_]*$" }
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "The old rule has no score and never blocks.",
+          "if": { "required": ["decidedBy"], "properties": { "decidedBy": { "const": "OLD" } } },
+          "then": { "properties": { "score": { "type": "null" }, "decision": { "enum": ["APPROVE", "REVIEW"] } } },
+          "else": { "properties": { "score": { "type": "integer" } } }
+        },
+        {
+          "$comment": "A payment is never held or stopped without a reason.",
+          "if": { "required": ["decision"], "properties": { "decision": { "enum": ["REVIEW", "BLOCK"] } } },
+          "then": { "properties": { "reasons": { "minItems": 1 } } }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    },
+    "utcTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z(?![\\s\\S])"
+    },
+    "amount": {
+      "description": "Greater than zero, exactly two decimals, at most 13 digits before the point.",
+      "type": "string",
+      "pattern": "^(?!0[.]00)(0|[1-9][0-9]{0,12})[.][0-9]{2}(?![\\s\\S])"
+    }
+  }
+}

@@ -16,6 +16,7 @@ This is the planned list. Licences can change between versions, so confirm each 
 | FastAPI | MIT | No |
 | Excalifont, Lilita One and Nunito fonts (embedded in `documentation/system-design.svg`) | SIL Open Font License 1.1 | No |
 | Testcontainers, ArchUnit (tests only) | MIT, Apache 2.0 | No |
+| Python image, jsonschema (contract check only) | PSF License 2.0, MIT | No |
 
 Product names belong to their owners. Using them here does not suggest endorsement.
 
