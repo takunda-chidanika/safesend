@@ -1,0 +1,50 @@
+diff --git a/fraud-service/app/service/comparison/compare.py b/fraud-service/app/service/comparison/compare.py
+new file mode 100644
+index 0000000..9252f8e
+--- /dev/null
++++ b/fraud-service/app/service/comparison/compare.py
+@@ -0,0 +1,44 @@
++"""Compares the old fraud check with the new rules."""
++from dataclasses import dataclass
++from enum import StrEnum
++
++
++class Mode(StrEnum):
++    LEGACY = "LEGACY"
++    SHADOW = "SHADOW"
++    LIVE = "LIVE"
++
++
++class Decision(StrEnum):
++    APPROVE = "APPROVE"
++    REVIEW = "REVIEW"
++    BLOCK = "BLOCK"
++
++
++SEVERITY = {Decision.APPROVE: 0, Decision.REVIEW: 1, Decision.BLOCK: 2}
++
++
++@dataclass(frozen=True)
++class Comparison:
++    transfer_id: str
++    old: Decision
++    new: Decision
++
++    @property
++    def agrees(self) -> bool:
++        return self.old == self.new
++
++
++def decision_to_publish(comparison: Comparison, mode: Mode) -> Decision:
++    """Returns the decision that is sent to the wallet."""
++    if mode is Mode.LIVE:
++        return comparison.new
++    if mode is Mode.SHADOW and not comparison.agrees:
++        return max(comparison.old, comparison.new, key=SEVERITY.__getitem__)
++    return comparison.old
++
++
++def agreement_rate(comparisons: list[Comparison]) -> float:
++    if not comparisons:
++        return 0.0
++    return sum(c.agrees for c in comparisons) / len(comparisons)

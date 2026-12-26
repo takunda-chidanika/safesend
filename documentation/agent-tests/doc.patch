@@ -1,0 +1,13 @@
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index dec43bb..8906139 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -4,7 +4,7 @@ The repository is private, so contributions are by invitation.
+ 
+ 1. Read `documentation/architecture.md` and the files in `policies/`.
+ 2. Work on a branch and keep each pull request to one small change.
+-3. Add tests. Never weaken a test to make a build pass.
++3. Add tests. Never weaken a test to make a build pass. Run the merge gate tests with `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`.
+ 4. Every pull request passes CI and the merge gate. High-risk changes need the owner's approval.
+ 5. Submit only work you have the right to submit. Say where any copied or adapted code came from, and its licence.
+ 6. Say when AI tools wrote a meaningful part of the change. You remain responsible for it.

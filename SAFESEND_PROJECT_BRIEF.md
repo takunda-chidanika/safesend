@@ -397,6 +397,9 @@ The rules are in `CLAUDE.md`, and the code structure is in `documentation/archit
 | platform-coder | Docker, NGINX, Keycloak, Kafka, schemas and seed data |
 | low-risk-reviewer | Reviews low-risk changes and escalates wrong classifications |
 | high-risk-reviewer | Deep review, then prepares the decision for the human |
+| Explore, log-reader | Search the code and shorten long logs. They only read |
+
+The models and pictures are in `documentation/agents/README.md`.
 
 1. Build in the order of section 13. Do not start a block until the previous "Stop when" passes.
 2. Every change goes through the `ship-change` skill, one small pull request at a time.

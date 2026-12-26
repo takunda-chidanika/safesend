@@ -1,0 +1,36 @@
+{
+  "title": "How One Change Ships",
+  "subtitle": "Agents write and review, GitHub merges, and you decide the risky ones",
+  "width": 1960, "height": 1230,
+  "legend": {"service": "AI agent", "infra": "Automatic step", "person": "You", "request": "Next step", "event": "Sent back or escalated"},
+  "nodes": [
+    {"id": "you", "icon": "user", "kind": "person", "at": [110, 470], "label": "You", "note": "Give one task"},
+    {"id": "main", "icon": "ai", "at": [330, 470], "label": "Main Session", "note": "Plans, never codes"},
+    {"id": "coder", "at": [620, 470], "label": "Coder", "note": "One of four", "linked": true, "items": [{"icon": "robot"}, {"icon": "check", "label": "Tests pass"}]},
+    {"id": "risk", "icon": "gear", "kind": "infra", "at": [930, 470], "label": "Risk Check", "note": "Policy file decides"},
+    {"id": "low", "at": [1325, 320], "label": "Low-Risk Reviewer", "note": "Reads only", "items": [{"icon": "search"}]},
+    {"id": "high", "at": [1325, 660], "label": "High-Risk Reviewer", "note": "Reads only", "items": [{"icon": "search"}]},
+    {"id": "pr", "icon": "document", "kind": "infra", "at": [1740, 440], "label": "Pull Request", "note": "With the full review"},
+    {"id": "ci", "icon": "gear", "kind": "infra", "at": [1740, 690], "label": "CI", "note": "Tests what changed"},
+    {"id": "gate", "icon": "lock", "kind": "infra", "at": [1740, 940], "label": "Merge Gate", "note": "Checks the risk again"},
+    {"id": "approve", "icon": "user", "kind": "person", "at": [1130, 940], "label": "You Approve", "note": "One exact commit"},
+    {"id": "merged", "icon": "branch", "kind": "infra", "at": [560, 940], "label": "Main Branch", "note": "Merged"}
+  ],
+  "arrows": [
+    {"from": "you", "to": "main"},
+    {"from": "main", "to": "coder"},
+    {"from": "coder", "to": "risk"},
+    {"from": "risk", "to": "low", "label": "LOW", "shift": [-16, 0]},
+    {"from": "risk", "to": "high", "label": "HIGH", "shift": [16, 0]},
+    {"from": "low", "to": "high", "kind": "event", "label": "Escalate"},
+    {"from": "low", "to": "coder", "kind": "event", "sides": "top-top", "shift": [0, 0], "drop": 24, "label": "Changes needed, last try on Opus"},
+    {"from": "high", "to": "coder", "kind": "event", "sides": "bottom-bottom", "shift": [0, 0], "drop": 24},
+    {"from": "low", "to": "pr", "label": "Pass", "shift": [0, -14]},
+    {"from": "high", "to": "pr", "label": "Pass", "shift": [0, 22]},
+    {"from": "pr", "to": "ci"},
+    {"from": "ci", "to": "gate"},
+    {"from": "gate", "to": "approve", "label": "HIGH waits"},
+    {"from": "approve", "to": "merged"},
+    {"from": "gate", "to": "merged", "sides": "bottom-bottom", "shift": [0, 0], "drop": 34, "label": "LOW merges by itself"}
+  ]
+}
