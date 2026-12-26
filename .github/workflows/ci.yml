@@ -15,6 +15,7 @@ jobs:
       java: ${{ steps.affected.outputs.java }}
       fraud: ${{ steps.affected.outputs.fraud }}
       web: ${{ steps.affected.outputs.web }}
+      platform: ${{ steps.affected.outputs.platform }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,15 +99,32 @@ jobs:
           npm test -- --watch=false
           npm run build
 
+  platform:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the dummy passwords from the example file
+        run: cp .env.example .env
+      - name: Start the databases and Kafka
+        run: docker compose up -d --wait --wait-timeout 300 postgres kafka
+      - name: Check the databases, topics, event contracts and ports
+        run: bash infra/check_platform.sh
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
   ci:
     if: always()
-    needs: [changes, gate-tests, java, fraud, web]
+    needs: [changes, gate-tests, java, fraud, web, platform]
     runs-on: ubuntu-latest
     steps:
       - name: Every job must succeed, or be skipped because nothing it covers changed
         env:
           ALWAYS: ${{ needs.changes.result }} ${{ needs.gate-tests.result }}
-          BUILDS: ${{ needs.java.result }} ${{ needs.fraud.result }} ${{ needs.web.result }}
+          BUILDS: ${{ needs.java.result }} ${{ needs.fraud.result }} ${{ needs.web.result }} ${{ needs.platform.result }}
         run: |
           echo "Always: $ALWAYS. Builds: $BUILDS."
           for result in $ALWAYS; do test "$result" = success; done
