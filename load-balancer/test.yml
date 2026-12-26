@@ -1,0 +1,43 @@
+# Only for test.sh. Keeps the real load balancer from docker-compose.yml and replaces what is behind it.
+x-stub: &stub
+  image: python:3.14.11-slim
+  init: true
+  command: ["python", "-u", "/stub.py"]
+  volumes: ["./load-balancer/stub.py:/stub.py:ro"]
+  networks: [front]
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/count', timeout=2)"]
+    interval: 5s
+    start_period: 20s
+    start_interval: 1s
+  mem_limit: 64m
+
+services:
+  load-balancer:
+    # So the test also runs while the real stack uses port 8080.
+    ports: !reset []
+    volumes: !override
+      - ${TEST_NGINX_CONF:-./load-balancer/nginx.conf}:/etc/nginx/nginx.conf:ro
+  gateway-1: !override
+    <<: *stub
+    environment: { STUB_NAME: gateway-1 }
+  gateway-2: !override
+    <<: *stub
+    environment: { STUB_NAME: gateway-2 }
+  keycloak: !override
+    <<: *stub
+    environment: { STUB_NAME: keycloak }
+  # Sends the requests. It shares the network of the load balancer, so "localhost:8080" is the real address.
+  client:
+    image: nginx:1.30.9-alpine
+    init: true
+    entrypoint: ["sleep", "infinity"]
+    network_mode: service:load-balancer
+    mem_limit: 64m
+  # Takes the address of a removed gateway, so that the gateway comes back with another one.
+  placeholder:
+    image: nginx:1.30.9-alpine
+    init: true
+    entrypoint: ["sleep", "infinity"]
+    networks: [front]
+    mem_limit: 64m

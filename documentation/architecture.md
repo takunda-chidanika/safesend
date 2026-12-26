@@ -1,6 +1,6 @@
 # Code structure
 
-Every backend service uses the same Spring Boot layout and the same dependency direction. The gateway has no business logic, so it only has `config` and `filter`.
+Every backend service uses the same Spring Boot layout and the same dependency direction. The gateway has no business logic, so it only has `config`, `filter` and `exception`.
 
 ## Java layout
 

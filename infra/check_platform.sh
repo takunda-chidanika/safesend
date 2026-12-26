@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Proves that the databases are separate, the topics exist, the event schemas work and, if Keycloak
-# was started, that the realm allows only the intended ways to log in.
+# Proves that the databases are separate, the topics exist, the event schemas work, the load balancer never
+# sends a POST twice, and only its port is published. If Keycloak was started, also that the realm allows only
+# the intended ways to log in. If the gateways were started, also that the networks keep the parts separate.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
 # access to PyPI for the schema check. Changes nothing, so it is safe to run twice.
+# Takes about four minutes, most of it for the load balancer test, which waits for time limits.
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -136,14 +138,89 @@ CHECK
   fi
 fi
 
-echo "== Ports"
-containers=$(docker compose ps -q)
-ports=$(for container in $containers; do docker port "$container"; done)
-if [ -n "$containers" ] && [ -z "$ports" ]; then
-  echo "ok   no running container publishes a port"
+echo "== Design"
+# Reads the file and not the containers, because CI starts only the databases and Kafka. The resolved
+# configuration holds passwords, so it goes straight into the check and is never printed.
+docker compose --profile '*' config --format json 2> /dev/null \
+  | docker run --rm -i --network none --memory 64m -v "$PWD/infra/check_compose.py:/check_compose.py:ro" \
+    python:3.14.11-slim python /check_compose.py || failed=1
+
+echo "== Load balancer"
+# Runs in its own Compose project next to this one, also in CI, where no gateway is started.
+env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash load-balancer/test.sh || failed=1
+
+echo "== Networks"
+network_skipped=''
+parts=(load-balancer gateway-1 gateway-2 wallet fraud keycloak postgres kafka)
+existing=0
+missing=''
+for part in "${parts[@]}"; do
+  [ -z "$(docker compose ps -aq "$part")" ] || case "$part" in postgres | kafka) ;; *) existing=$((existing + 1)) ;; esac
+  [ -n "$(docker compose ps -q --status running "$part")" ] || missing+=" $part"
+done
+if [ "$existing" = 0 ]; then
+  echo "skip only the databases and Kafka were started here, so real connections between them were not tried"
+  network_skipped=' Connections between containers were NOT tried, because the gateways were never started.'
+elif [ -n "$missing" ]; then
+  echo "FAIL the networks cannot be checked, because these do not run:$missing"; failed=1
 else
-  echo "FAIL nothing is running, or a port is published: $ports"; failed=1
+  # By address, because a name that is not found would not prove that the address cannot be reached.
+  addresses() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(docker compose ps -q "$1")"; }
+  # Arguments: from, to, port. Prints open, closed or unknown. All these images have nc.
+  connects() {
+    local address result=closed
+    for address in $(addresses "$2"); do
+      docker compose exec -T "$1" nc -z -w 2 "$address" "$3" < /dev/null > /dev/null 2>&1
+      case $? in 0) echo open; return ;; 1) ;; *) result=unknown ;; esac
+    done
+    [ -n "$(addresses "$2")" ] && echo "$result" || echo unknown
+  }
+  expect() {
+    local found
+    found=$(connects "$2" "$3" "$4")
+    [ "$found" = "$1" ] && echo "ok   from $2 to $3 port $4: $1" || { echo "FAIL from $2 to $3 port $4: $found, expected $1"; failed=1; }
+  }
+  # First what must work. Otherwise a broken check or a stopped server would look like a closed door.
+  expect open wallet postgres 5432
+  expect open wallet kafka 9092
+  expect open wallet fraud 8000
+  expect open load-balancer gateway-1 8080
+  expect open load-balancer gateway-2 8080
+  for gateway in gateway-1 gateway-2; do
+    expect open "$gateway" wallet 8080
+    expect closed "$gateway" postgres 5432
+    expect closed "$gateway" kafka 9092
+    expect closed "$gateway" fraud 8000
+  done
+  expect closed load-balancer wallet 8080
+  expect closed load-balancer postgres 5432
+  expect closed load-balancer kafka 9092
+  expect closed load-balancer fraud 8000
 fi
 
-[ "$failed" = 0 ] && echo "All checks passed.$login_skipped" || echo "Some checks failed.$login_skipped"
+echo "== Ports"
+port_skipped=''
+balancer=$(docker compose ps -q load-balancer)
+others=''
+for container in $(docker compose ps -q); do
+  [ "$container" = "$balancer" ] || others+=$(docker port "$container")
+done
+if [ -z "$(docker compose ps -q)" ] || [ -n "$others" ]; then
+  echo "FAIL nothing is running, or another container publishes a port: $others"; failed=1
+else
+  echo "ok   no other running container publishes a port"
+fi
+if [ -n "$balancer" ]; then
+  ports=$(docker port "$balancer")
+  [ "$ports" = '8080/tcp -> 127.0.0.1:8080' ] && echo "ok   the load balancer is published on 127.0.0.1:8080 only" \
+    || { echo "FAIL the load balancer publishes: ${ports:-nothing}"; failed=1; }
+elif [ -n "$(docker compose ps -aq load-balancer)" ]; then
+  echo "FAIL the load balancer exists but is not running"; failed=1
+else
+  echo "skip the load balancer was never started here, so its running port was not checked"
+  port_skipped=' The running port was NOT checked, because the load balancer was never started.'
+fi
+
+skipped="$login_skipped$network_skipped$port_skipped"
+[ "$failed" = 0 ] && echo "All checks passed.$skipped" || echo "Some checks failed.$skipped"
 exit "$failed"

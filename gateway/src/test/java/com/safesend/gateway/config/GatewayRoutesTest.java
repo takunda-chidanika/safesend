@@ -1,0 +1,101 @@
+package com.safesend.gateway.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.safesend.gateway.FakeWallet.Received;
+import com.safesend.gateway.GatewayTest;
+import com.safesend.gateway.RawHttp.Answer;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class GatewayRoutesTest extends GatewayTest {
+
+    @Test
+    void passesOnTheThreeOpenCallsAndNamesTheGateway() {
+        for (String request : List.of(payment(), request("GET " + TRANSFER, login(token)),
+                request("GET " + ACCOUNT, login(token)))) {
+            Answer answer = send(request);
+            assertThat(answer.status()).isEqualTo(202);
+            assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
+        }
+        assertThat(WALLET.received()).extracting(Received::requestLine).containsExactly(
+                "POST /api/transfers HTTP/1.1", "GET " + TRANSFER + " HTTP/1.1", "GET " + ACCOUNT + " HTTP/1.1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "GET /", "GET /api", "GET /api/", "GET /api/unknown", "GET /api/accounts", "GET /api/accounts/",
+            "GET /api/transfers", "POST /api/transfers/", "GET /api/accounts/1/", "GET /api/accounts/1/history",
+            "POST /api/accounts/1", "POST /api/transfers/1", "PUT /api/transfers", "PATCH /api/transfers",
+            "DELETE /api/transfers", "DELETE /api/transfers/1", "HEAD /api/accounts/1", "HEAD /api/transfers",
+            "OPTIONS /api/transfers", "OPTIONS /api/accounts/1", "GET /API/accounts/1", "GET /api/Accounts/1",
+            "GET /api/%61ccounts/1", "POST /api/%74ransfers", "GET /api/accounts/%31",
+            "GET /api/fraud/comparison", "GET /actuator", "GET /actuator/env", "GET /actuator/health/",
+            "GET /actuator/health/liveness", "HEAD /actuator/health", "POST /actuator/health", "GET /v3/api-docs",
+            "GET /swagger-ui.html", "GET /error", "GET /login", "POST /login", "GET /logout", "POST /logout",
+            "GET /.well-known/oauth-protected-resource"})
+    void everythingElseIsClosed(String call) {
+        assertRefused(call, 401, 404);
+    }
+
+    /** Spring's firewall or Tomcat refuses these before anybody looks at the token. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "GET /api//accounts/1", "GET //api/accounts/1", "GET /api/accounts//1", "GET /api/accounts/../transfers/1",
+            "GET /api/accounts/..", "GET /api/accounts/.", "GET /api/accounts/%2e%2e", "GET /api/accounts/%2E%2E/transfers/1",
+            "GET /api/accounts/..%2ftransfers", "GET /api/accounts/%2f", "GET /api/accounts/%5c", "GET /api/accounts/1%00",
+            "GET /api/accounts/%252e%252e", "GET /api/accounts/1;x=y", "GET /api;/accounts/1", "GET /api/accounts/1%3b",
+            "POST /api/transfers;x", "GET /api/accounts/1%0d%0aX:y", "GET /api/accounts/\\..\\", "GET /api/accounts/{1}",
+            "GET /api/accounts/%zz", "PROPFIND /api/accounts/1", "get /api/accounts/1"})
+    void aStrangeAddressIsClosed(String call) {
+        assertRefused(call, 400, 400);
+    }
+
+    /** This method would repeat the token in the answer. */
+    @Test
+    void traceIsClosed() {
+        assertRefused("TRACE " + ACCOUNT, 405, 405);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"X-HTTP-Method-Override: GET", "X-HTTP-Method: GET", "X-Method-Override: GET",
+            "X-Original-URL: /api/accounts/1", "X-Rewrite-URL: /api/accounts/1", "X-Forwarded-Prefix: /api/accounts"})
+    void aHeaderDoesNotChangeTheCall(String header) {
+        assertThat(send(post("/api/accounts/1", "_method=GET", login(token), header,
+                "Content-Type: application/x-www-form-urlencoded")).status()).isEqualTo(404);
+        assertThat(send(request("GET /", login(token), header)).status()).isEqualTo(404);
+        assertThat(WALLET.arrived()).isZero();
+    }
+
+    /** Spring can treat this question of a browser as the call that it asks about. */
+    @Test
+    void aBrowsersQuestionAboutAnotherWebsiteIsClosed() {
+        String[] question = {"Origin: http://elsewhere", "Access-Control-Request-Method: POST"};
+
+        assertProblem(send(request("OPTIONS /api/transfers", question)), 401);
+        assertProblem(send(request("OPTIONS /api/transfers", login(token), question[0], question[1])), 404);
+        assertThat(WALLET.arrived()).isZero();
+    }
+
+    @Test
+    void healthIsOpenAndSaysNothingElse() {
+        Answer answer = send(request("GET /actuator/health"));
+
+        assertThat(answer.status()).isEqualTo(200);
+        assertThat(json(answer).propertyNames()).contains("status").doesNotContain("components", "details");
+        assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
+    }
+
+    private void assertRefused(String call, int without, int with) {
+        for (String[] headers : new String[][] {{}, {login(token)}}) {
+            Answer answer = send(request(call, headers));
+
+            assertThat(answer.status()).as(call).isEqualTo(headers.length == 0 ? without : with);
+            assertThat(answer.all("X-Served-By")).as(call).containsExactly(INSTANCE);
+            assertThat(answer.body()).as(call).doesNotContain("Tomcat/", "Exception", "org.");
+        }
+        assertThat(WALLET.arrived()).isZero();
+    }
+}
