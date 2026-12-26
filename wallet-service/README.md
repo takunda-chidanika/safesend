@@ -43,7 +43,7 @@ Keycloak logs people in. The wallet checks each token itself and trusts no user 
 
 - Someone else's account gives the same `404` as one that does not exist, because a `403` would confirm that it is real. A recipient can be anyone, by account number, but cannot read the transfer.
 - Any other address, also a new endpoint, needs a customer's token by default. Only `/actuator/health` and the API documentation are open.
-- The wallet starts without Keycloak. Keys that it already has stay in use while Keycloak is down. Without any keys the answer is `503`.
+- The wallet starts without Keycloak. Keys that it already has stay in use while Keycloak is down. Without any keys the answer is `503`. A wallet that started while Keycloak was stopped can keep answering `503` for about 10 seconds after Keycloak is healthy again, because Java remembers for a short time that the name `keycloak` was not found.
 - A token counts for one minute after it expires, in case the clocks differ.
 
 | Setting | Value |

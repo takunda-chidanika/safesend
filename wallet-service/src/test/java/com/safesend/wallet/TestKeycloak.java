@@ -38,7 +38,7 @@ public final class TestKeycloak implements AutoCloseable {
 
     public enum State { UP, FAILING, HANGING }
 
-    private final RSAKey key = newKey(KEY_ID);
+    private volatile RSAKey key = newKey(KEY_ID);
     private final AtomicInteger requests = new AtomicInteger();
     private final CountDownLatch closed = new CountDownLatch(1);
     private final HttpServer server;
@@ -63,6 +63,11 @@ public final class TestKeycloak implements AutoCloseable {
         state = next;
     }
 
+    /** Signs with a new key from now on, and no longer serves the old one. */
+    public void changeKey(String id) {
+        key = newKey(id);
+    }
+
     /** How often the wallet asked for the keys. */
     public int requests() {
         return requests.get();
@@ -84,7 +89,7 @@ public final class TestKeycloak implements AutoCloseable {
     }
 
     public String sign(JWTClaimsSet claims) {
-        return sign(claims, JWSAlgorithm.RS256, KEY_ID, signer(key));
+        return sign(claims, JWSAlgorithm.RS256, key.getKeyID(), signer(key));
     }
 
     public static String sign(JWTClaimsSet claims, JWSAlgorithm algorithm, String keyId, JWSSigner signer) {

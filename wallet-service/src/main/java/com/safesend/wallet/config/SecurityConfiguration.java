@@ -102,7 +102,8 @@ class SecurityConfiguration {
 
     /**
      * Keeps the keys and asks again when they are old or a token names an unknown one. While Keycloak is down the old
-     * keys stay in use, for at most 50 minutes. Its last tokens expire long before that.
+     * keys stay in use, for at most 55 minutes after the last successful answer: Nimbus falls back on them for ten times
+     * freshFor, and the last fallback counts as fresh once more. Keycloak's last tokens expire long before that.
      */
     static JWKSource<SecurityContext> keycloakKeys(URL address, Duration freshFor) {
         var limits = new DefaultResourceRetriever(CONNECT_TIMEOUT_MILLIS, READ_TIMEOUT_MILLIS,

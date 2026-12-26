@@ -115,6 +115,25 @@ browser_login '' | grep -qiE '^location: http://localhost:8080/[?]error=invalid_
   && ok "safesend-web is refused without a code challenge" || bad "safesend-web is not refused without a code challenge"
 exit $result
 CHECK
+
+  # Keycloak imports the realm file only once, so an older database can still have older settings.
+  settings() { sed -nE 's/^ *"(revokeRefreshToken|refreshTokenMaxReuse|accessTokenLifespan)" *: *([a-z0-9]+),?$/\1=\2/p' | sort; }
+  expected=$(settings < infra/keycloak/safesend-realm.json)
+  # kcadm reads the password from the environment of the container, and --no-config saves no token.
+  running=$(docker compose exec -T keycloak timeout 60 bash -c '
+    KC_CLI_PASSWORD=$KCRAW_BOOTSTRAP_ADMIN_PASSWORD KC_OPTS=-Xmx64m /opt/keycloak/bin/kcadm.sh get realms/safesend --no-config \
+      --server http://localhost:8080/auth --realm master --user admin \
+      --fields revokeRefreshToken,refreshTokenMaxReuse,accessTokenLifespan' < /dev/null 2> /dev/null | settings)
+  if [ "$(wc -l <<< "$expected")" != 3 ]; then
+    echo "FAIL the realm file does not set all three token settings"; failed=1
+  elif [ -z "$running" ]; then
+    echo "FAIL could not read the running realm. Was KEYCLOAK_ADMIN_PASSWORD changed after the first start?"; failed=1
+  elif [ "$running" = "$expected" ]; then
+    echo "ok   the running realm has the token settings of the realm file"
+  else
+    echo "FAIL the running realm has ${running//$'\n'/, } but the file says ${expected//$'\n'/, }"
+    echo "     Import the file again with the command in infra/keycloak/README.md"; failed=1
+  fi
 fi
 
 echo "== Ports"

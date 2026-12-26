@@ -18,20 +18,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-/** What takes minutes in the wallet, with keys that are old after 50 milliseconds. */
 class KeycloakKeysTest {
 
-    private static final Duration FRESH_FOR = Duration.ofMillis(50);
+    /** What takes minutes in the wallet takes milliseconds here. */
+    private static final Duration SOON_OLD = Duration.ofMillis(50);
+    /** Never old during a test, so only an unknown key is a reason to ask again. */
+    private static final Duration FRESH = Duration.ofMinutes(5);
 
     @ParameterizedTest
     @EnumSource(value = State.class, names = {"FAILING", "HANGING"})
     void oldKeysStayInUseWhileKeycloakIsDown(State down) throws Exception {
         try (var keycloak = new TestKeycloak()) {
-            var keys = keys(keycloak);
+            var keys = keys(keycloak, SOON_OLD);
             assertThat(find(keys, TestKeycloak.KEY_ID)).hasSize(1);
 
             keycloak.become(down);
-            Thread.sleep(FRESH_FOR.multipliedBy(2));
+            Thread.sleep(SOON_OLD.multipliedBy(2));
 
             assertThat(find(keys, TestKeycloak.KEY_ID)).hasSize(1);
             assertThat(keycloak.requests()).as("it did ask again").isGreaterThan(1);
@@ -41,16 +43,36 @@ class KeycloakKeysTest {
     @Test
     void asksAgainForAnUnknownKeyEachTimeAndKeepsTheOthers() throws Exception {
         try (var keycloak = new TestKeycloak()) {
-            var keys = keys(keycloak);
-            for (int i = 0; i < 5; i++) {
-                assertThat(find(keys, "invented-" + i)).isEmpty();
-            }
+            var keys = keys(keycloak, FRESH);
             assertThat(find(keys, TestKeycloak.KEY_ID)).hasSize(1);
+            assertThat(keycloak.requests()).isEqualTo(1);
+
+            for (int i = 1; i <= 5; i++) {
+                assertThat(find(keys, "invented-" + i)).isEmpty();
+                assertThat(keycloak.requests()).as("after invented name %d", i).isEqualTo(1 + i);
+            }
+
+            assertThat(find(keys, TestKeycloak.KEY_ID)).hasSize(1);
+            assertThat(keycloak.requests()).as("a known key needs no request").isEqualTo(6);
         }
     }
 
-    private static JWKSource<SecurityContext> keys(TestKeycloak keycloak) throws MalformedURLException {
-        return SecurityConfiguration.keycloakKeys(URI.create(keycloak.keysUrl()).toURL(), FRESH_FOR);
+    @Test
+    void findsANewSigningKeyAtOnceWhileTheOldOnesAreStillFresh() throws Exception {
+        try (var keycloak = new TestKeycloak()) {
+            var keys = keys(keycloak, FRESH);
+            assertThat(find(keys, TestKeycloak.KEY_ID)).hasSize(1);
+
+            keycloak.changeKey("new-key");
+
+            assertThat(find(keys, "new-key")).containsExactly(keycloak.key().toPublicJWK());
+            assertThat(find(keys, TestKeycloak.KEY_ID)).as("the old key is gone").isEmpty();
+        }
+    }
+
+    private static JWKSource<SecurityContext> keys(TestKeycloak keycloak, Duration freshFor)
+            throws MalformedURLException {
+        return SecurityConfiguration.keycloakKeys(URI.create(keycloak.keysUrl()).toURL(), freshFor);
     }
 
     private static List<JWK> find(JWKSource<SecurityContext> keys, String id) throws JOSEException {

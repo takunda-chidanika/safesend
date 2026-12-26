@@ -28,5 +28,6 @@
 - Keycloak runs in development mode over HTTP. This is not production security, and `safesend-test` must not exist in a real deployment.
 - Keycloak's own `master` realm, where its administrator logs in, keeps its password login and has no lockout. Any container on the Docker network can try the administrator's password as often as it likes, and the administrator can reset every user's password.
 - So the load balancer, which comes next, must not route `/auth/admin` or `/auth/realms/master`.
+- A caller without a login can make the wallet ask Keycloak for its keys, once for each key name they invent. The wallet does not limit this, because fake tokens could then use up the limit and block a real new key. A flood could keep the wallet's request threads busy, so the load balancer must limit request rates before a port is published.
 
 **Rejected:** checking the token only in the gateway, which leaves the wallet open to anything else on the network. Asking Keycloak about every token, which makes each payment depend on it. Our own login code.
