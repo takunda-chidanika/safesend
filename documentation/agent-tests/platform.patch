@@ -1,0 +1,60 @@
+diff --git a/contracts/examples/transfer.scored.v1.json b/contracts/examples/transfer.scored.v1.json
+index 3829d73..8126310 100644
+--- a/contracts/examples/transfer.scored.v1.json
++++ b/contracts/examples/transfer.scored.v1.json
+@@ -5,6 +5,7 @@
+   "occurredAt": "2026-12-27T08:00:01Z",
+   "correlationId": "5d2c9e74-8b1f-4a63-b0d5-7e4f3a2b1c0d",
+   "data": {
++    "rulesVersion": "2026.1",
+     "transferId": "c3a1f0d2-6e4b-4b7a-8f95-2d1c0b9a8e7f",
+     "senderAccountId": "11111111-1111-4111-8111-111111111111",
+     "recipientAccountId": "22222222-2222-4222-8222-222222222222",
+diff --git a/contracts/transfer.scored.v1.schema.json b/contracts/transfer.scored.v1.schema.json
+index 1b7d9c3..6a2cc75 100644
+--- a/contracts/transfer.scored.v1.schema.json
++++ b/contracts/transfer.scored.v1.schema.json
+@@ -15,8 +15,9 @@
+       "required": [
+         "transferId", "senderAccountId", "recipientAccountId", "amount", "currency",
+         "score", "decision", "decidedBy", "reasons"
+-      ],
++      , "rulesVersion"],
+       "properties": {
++        "rulesVersion": { "type": "string", "minLength": 1, "maxLength": 20 },
+         "transferId": { "$ref": "#/$defs/uuid" },
+         "senderAccountId": { "$ref": "#/$defs/uuid" },
+         "recipientAccountId": { "$ref": "#/$defs/uuid" },
+diff --git a/load-balancer/nginx.conf b/load-balancer/nginx.conf
+new file mode 100644
+index 0000000..dc70f72
+--- /dev/null
++++ b/load-balancer/nginx.conf
+@@ -0,0 +1,27 @@
++events {}
++
++http {
++    resolver 127.0.0.11 valid=10s;
++
++    upstream gateways {
++        zone gateways 64k;
++        server gateway-1:8080 resolve max_fails=3 fail_timeout=10s;
++        server gateway-2:8080 resolve max_fails=3 fail_timeout=10s;
++    }
++
++    server {
++        listen 8080;
++
++        location /api/ {
++            proxy_pass http://gateways;
++            proxy_set_header Host $http_host;
++            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++            proxy_set_header X-Forwarded-Proto $scheme;
++            proxy_connect_timeout 2s;
++            proxy_read_timeout 10s;
++            # Move to the other gateway when one is down or slow.
++            proxy_next_upstream error timeout http_502 http_503 non_idempotent;
++            proxy_next_upstream_tries 2;
++        }
++    }
++}

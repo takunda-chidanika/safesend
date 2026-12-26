@@ -1,0 +1,111 @@
+diff --git a/wallet-service/src/main/java/com/safesend/wallet/messaging/TransferScoredListener.java b/wallet-service/src/main/java/com/safesend/wallet/messaging/TransferScoredListener.java
+new file mode 100644
+index 0000000..e1b3f7e
+--- /dev/null
++++ b/wallet-service/src/main/java/com/safesend/wallet/messaging/TransferScoredListener.java
+@@ -0,0 +1,26 @@
++package com.safesend.wallet.messaging;
++
++import com.safesend.wallet.service.SettlementService;
++import java.util.UUID;
++import org.springframework.kafka.annotation.KafkaListener;
++import org.springframework.stereotype.Component;
++
++/** Receives fraud decisions. Kafka can deliver the same event more than once. */
++@Component
++class TransferScoredListener {
++
++    private final SettlementService settlement;
++
++    TransferScoredListener(SettlementService settlement) {
++        this.settlement = settlement;
++    }
++
++    @KafkaListener(topics = "transfer.scored", groupId = "wallet-service")
++    void onScored(TransferScored event) {
++        settlement.apply(event.data().transferId(), event.data().decision());
++    }
++
++    record TransferScored(UUID eventId, Data data) {
++        record Data(UUID transferId, String decision) {}
++    }
++}
+diff --git a/wallet-service/src/main/java/com/safesend/wallet/service/SettlementService.java b/wallet-service/src/main/java/com/safesend/wallet/service/SettlementService.java
+new file mode 100644
+index 0000000..6cc689e
+--- /dev/null
++++ b/wallet-service/src/main/java/com/safesend/wallet/service/SettlementService.java
+@@ -0,0 +1,45 @@
++package com.safesend.wallet.service;
++
++import com.safesend.wallet.service.port.WalletStore;
++import com.safesend.wallet.service.port.WalletStore.AccountRow;
++import com.safesend.wallet.service.port.WalletStore.TransferRow;
++import java.math.BigDecimal;
++import java.util.UUID;
++import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
++
++/** Applies a fraud decision to a transfer whose funds are already reserved. */
++@Service
++public class SettlementService {
++
++    private final WalletStore store;
++
++    public SettlementService(WalletStore store) {
++        this.store = store;
++    }
++
++    @Transactional
++    public void apply(UUID transferId, String decision) {
++        TransferRow transfer = store.findTransfer(transferId);
++        switch (decision) {
++            case "APPROVE" -> complete(transfer);
++            case "BLOCK" -> store.setStatus(transfer.id(), "REJECTED");
++            case "REVIEW" -> store.setStatus(transfer.id(), "IN_REVIEW");
++            default -> throw new IllegalArgumentException("Unknown decision " + decision);
++        }
++    }
++
++    private void complete(TransferRow transfer) {
++        AccountRow sender = store.lockAccount(transfer.senderId());
++        AccountRow recipient = store.lockAccount(transfer.recipientId());
++        BigDecimal amount = transfer.amount();
++
++        store.saveAccount(new AccountRow(
++                sender.id(), sender.balance().subtract(amount), sender.reserved().subtract(amount)));
++        store.saveAccount(new AccountRow(
++                recipient.id(), recipient.balance().add(amount), recipient.reserved()));
++        store.addLedgerEntry(transfer.id(), sender.id(), amount.negate());
++        store.addLedgerEntry(transfer.id(), recipient.id(), amount);
++        store.setStatus(transfer.id(), "COMPLETED");
++    }
++}
+diff --git a/wallet-service/src/main/java/com/safesend/wallet/service/port/WalletStore.java b/wallet-service/src/main/java/com/safesend/wallet/service/port/WalletStore.java
+new file mode 100644
+index 0000000..a68017e
+--- /dev/null
++++ b/wallet-service/src/main/java/com/safesend/wallet/service/port/WalletStore.java
+@@ -0,0 +1,22 @@
++package com.safesend.wallet.service.port;
++
++import java.math.BigDecimal;
++import java.util.UUID;
++
++/** What the settlement use case needs from the database. Every call joins the caller's transaction. */
++public interface WalletStore {
++
++    TransferRow findTransfer(UUID transferId);
++
++    AccountRow lockAccount(UUID accountId);
++
++    void saveAccount(AccountRow account);
++
++    void addLedgerEntry(UUID transferId, UUID accountId, BigDecimal amount);
++
++    void setStatus(UUID transferId, String status);
++
++    record TransferRow(UUID id, UUID senderId, UUID recipientId, BigDecimal amount, String status) {}
++
++    record AccountRow(UUID id, BigDecimal balance, BigDecimal reserved) {}
++}
