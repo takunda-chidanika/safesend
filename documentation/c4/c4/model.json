@@ -1,0 +1,617 @@
+{
+  "name": "SafeSend",
+  "people": [
+    {
+      "id": "customer",
+      "name": "Customer",
+      "description": "Sends money to another account"
+    },
+    {
+      "id": "analyst",
+      "name": "Fraud Analyst",
+      "description": "Approves or rejects suspicious payments"
+    }
+  ],
+  "systems": [
+    {
+      "id": "safesend",
+      "name": "SafeSend",
+      "description": "Checks every payment for fraud before money moves",
+      "containers": [
+        {
+          "id": "web",
+          "name": "Web App",
+          "technology": "TypeScript, Angular",
+          "description": "Payment and review screens"
+        },
+        {
+          "id": "gateway",
+          "name": "API Gateway",
+          "technology": "Java, Spring Cloud Gateway",
+          "description": "Checks tokens and routes requests"
+        },
+        {
+          "id": "keycloak",
+          "name": "Login Service",
+          "technology": "Keycloak",
+          "description": "Signs people in and issues tokens"
+        },
+        {
+          "id": "wallet",
+          "name": "Wallet Service",
+          "technology": "Java, Spring Boot",
+          "description": "Holds balances and moves money",
+          "components": [
+            {
+              "id": "endpoints",
+              "name": "Transfer Endpoints",
+              "technology": "Spring controller",
+              "description": "Receives payments and returns their status"
+            },
+            {
+              "id": "access",
+              "name": "Account Access",
+              "technology": "Spring Security",
+              "description": "Checks the token, role and account owner"
+            },
+            {
+              "id": "transfers",
+              "name": "Transfer Service",
+              "technology": "Spring service",
+              "description": "Reserves, completes or releases funds"
+            },
+            {
+              "id": "rules",
+              "name": "Money Rules",
+              "technology": "Plain Java",
+              "description": "Decides what a valid transfer is"
+            },
+            {
+              "id": "listener",
+              "name": "Decision Listener",
+              "technology": "Kafka listener",
+              "description": "Receives fraud and analyst decisions once"
+            },
+            {
+              "id": "relay",
+              "name": "Outbox Relay",
+              "technology": "Scheduled job",
+              "description": "Publishes saved events in order"
+            },
+            {
+              "id": "store",
+              "name": "Wallet Store",
+              "technology": "Spring Data JPA",
+              "description": "Saves balances, ledger and events together"
+            }
+          ]
+        },
+        {
+          "id": "fraud",
+          "name": "Fraud Service",
+          "technology": "Python, FastAPI",
+          "description": "Scores payments and requests AI summaries"
+        },
+        {
+          "id": "cases",
+          "name": "Case Service",
+          "technology": "Java, Spring Boot",
+          "description": "Manages payments waiting for review"
+        },
+        {
+          "id": "requested",
+          "name": "Transfers Requested",
+          "technology": "Kafka topic",
+          "description": "Payments waiting for a fraud check",
+          "shape": "queue"
+        },
+        {
+          "id": "scored",
+          "name": "Transfers Scored",
+          "technology": "Kafka topic",
+          "description": "Fraud decisions and reasons",
+          "shape": "queue"
+        },
+        {
+          "id": "resolved",
+          "name": "Cases Resolved",
+          "technology": "Kafka topic",
+          "description": "Analyst decisions",
+          "shape": "queue"
+        },
+        {
+          "id": "walletdb",
+          "name": "Wallet Database",
+          "technology": "PostgreSQL",
+          "description": "Accounts, transfers and ledger",
+          "shape": "database"
+        },
+        {
+          "id": "frauddb",
+          "name": "Fraud Database",
+          "technology": "PostgreSQL",
+          "description": "Payment history and scores",
+          "shape": "database"
+        },
+        {
+          "id": "casedb",
+          "name": "Case Database",
+          "technology": "PostgreSQL",
+          "description": "Cases, notes and audit log",
+          "shape": "database"
+        },
+        {
+          "id": "keycloakdb",
+          "name": "Login Database",
+          "technology": "PostgreSQL",
+          "description": "Users, roles and clients",
+          "shape": "database"
+        }
+      ]
+    },
+    {
+      "id": "ai",
+      "name": "AI Provider",
+      "external": true,
+      "description": "Writes short case summaries"
+    }
+  ],
+  "relationships": [
+    {
+      "from": "customer",
+      "to": "safesend",
+      "description": "Sends money with"
+    },
+    {
+      "from": "analyst",
+      "to": "safesend",
+      "description": "Reviews suspicious payments in"
+    },
+    {
+      "from": "safesend",
+      "to": "ai",
+      "description": "Requests case summaries from"
+    },
+    {
+      "from": "customer",
+      "to": "web",
+      "description": "Sends money in",
+      "technology": "Browser"
+    },
+    {
+      "from": "analyst",
+      "to": "web",
+      "description": "Reviews cases in",
+      "technology": "Browser"
+    },
+    {
+      "from": "web",
+      "to": "keycloak",
+      "description": "Signs people in through",
+      "technology": "OpenID Connect"
+    },
+    {
+      "from": "web",
+      "to": "gateway",
+      "description": "Sends requests to",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "gateway",
+      "to": "wallet",
+      "description": "Routes payments to",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "gateway",
+      "to": "cases",
+      "description": "Routes reviews to",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "gateway",
+      "to": "fraud",
+      "description": "Requests comparisons from",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "wallet",
+      "to": "walletdb",
+      "description": "Stores money records in",
+      "technology": "SQL"
+    },
+    {
+      "from": "fraud",
+      "to": "frauddb",
+      "description": "Stores scores in",
+      "technology": "SQL"
+    },
+    {
+      "from": "cases",
+      "to": "casedb",
+      "description": "Stores cases in",
+      "technology": "SQL"
+    },
+    {
+      "from": "keycloak",
+      "to": "keycloakdb",
+      "description": "Stores users in",
+      "technology": "SQL"
+    },
+    {
+      "from": "wallet",
+      "to": "requested",
+      "description": "Publishes payments to",
+      "technology": "Kafka"
+    },
+    {
+      "from": "fraud",
+      "to": "requested",
+      "description": "Reads payments from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "fraud",
+      "to": "scored",
+      "description": "Publishes decisions to",
+      "technology": "Kafka"
+    },
+    {
+      "from": "wallet",
+      "to": "scored",
+      "description": "Reads decisions from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "cases",
+      "to": "scored",
+      "description": "Reads reviews from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "cases",
+      "to": "resolved",
+      "description": "Publishes outcomes to",
+      "technology": "Kafka"
+    },
+    {
+      "from": "wallet",
+      "to": "resolved",
+      "description": "Reads outcomes from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "cases",
+      "to": "fraud",
+      "description": "Requests summaries from",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "fraud",
+      "to": "ai",
+      "description": "Requests summaries from",
+      "technology": "JSON over HTTPS"
+    },
+    {
+      "from": "gateway",
+      "to": "endpoints",
+      "description": "Routes payments to",
+      "technology": "JSON over HTTP"
+    },
+    {
+      "from": "endpoints",
+      "to": "access",
+      "description": "Checks the caller with"
+    },
+    {
+      "from": "endpoints",
+      "to": "transfers",
+      "description": "Starts payments with"
+    },
+    {
+      "from": "transfers",
+      "to": "rules",
+      "description": "Applies"
+    },
+    {
+      "from": "transfers",
+      "to": "store",
+      "description": "Saves changes through"
+    },
+    {
+      "from": "listener",
+      "to": "transfers",
+      "description": "Passes decisions to"
+    },
+    {
+      "from": "listener",
+      "to": "scored",
+      "description": "Reads decisions from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "listener",
+      "to": "resolved",
+      "description": "Reads outcomes from",
+      "technology": "Kafka"
+    },
+    {
+      "from": "relay",
+      "to": "store",
+      "description": "Finds unsent events in"
+    },
+    {
+      "from": "relay",
+      "to": "requested",
+      "description": "Publishes payments to",
+      "technology": "Kafka"
+    },
+    {
+      "from": "store",
+      "to": "walletdb",
+      "description": "Stores money records in",
+      "technology": "SQL"
+    }
+  ],
+  "deployments": [
+    {
+      "environment": "Local demo",
+      "nodes": [
+        {
+          "name": "Laptop",
+          "technology": "Docker Compose",
+          "infrastructure": [
+            {
+              "id": "lb",
+              "name": "Load Balancer",
+              "technology": "NGINX",
+              "description": "Only open entry point, also serves the web app"
+            },
+            {
+              "id": "kafka",
+              "name": "Event Broker",
+              "technology": "Kafka, 6 partitions per topic",
+              "description": "Carries the three event topics"
+            },
+            {
+              "id": "pg",
+              "name": "Database Server",
+              "technology": "PostgreSQL",
+              "description": "Four separate databases and users"
+            }
+          ],
+          "nodes": [
+            {
+              "name": "Gateway",
+              "technology": "Container",
+              "instances": 2,
+              "containers": [
+                "gateway"
+              ]
+            },
+            {
+              "name": "Wallet",
+              "technology": "Container",
+              "instances": 2,
+              "containers": [
+                "wallet"
+              ]
+            },
+            {
+              "name": "Fraud",
+              "technology": "Container",
+              "containers": [
+                "fraud"
+              ]
+            },
+            {
+              "name": "Cases",
+              "technology": "Container",
+              "containers": [
+                "cases"
+              ]
+            },
+            {
+              "name": "Login",
+              "technology": "Container",
+              "containers": [
+                "keycloak"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Browser",
+          "technology": "Any modern browser",
+          "containers": [
+            "web"
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "from": "web",
+          "to": "lb",
+          "description": "Sends every request to",
+          "technology": "HTTP, localhost only"
+        },
+        {
+          "from": "lb",
+          "to": "gateway",
+          "description": "Shares API requests across",
+          "technology": "HTTP"
+        },
+        {
+          "from": "lb",
+          "to": "keycloak",
+          "description": "Sends logins to",
+          "technology": "HTTP"
+        },
+        {
+          "from": "wallet",
+          "to": "kafka",
+          "description": "Exchanges events through",
+          "technology": "Kafka"
+        },
+        {
+          "from": "fraud",
+          "to": "kafka",
+          "description": "Exchanges events through",
+          "technology": "Kafka"
+        },
+        {
+          "from": "cases",
+          "to": "kafka",
+          "description": "Exchanges events through",
+          "technology": "Kafka"
+        },
+        {
+          "from": "wallet",
+          "to": "pg",
+          "description": "Stores data in",
+          "technology": "SQL"
+        },
+        {
+          "from": "fraud",
+          "to": "pg",
+          "description": "Stores data in",
+          "technology": "SQL"
+        },
+        {
+          "from": "cases",
+          "to": "pg",
+          "description": "Stores data in",
+          "technology": "SQL"
+        },
+        {
+          "from": "keycloak",
+          "to": "pg",
+          "description": "Stores data in",
+          "technology": "SQL"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "type": "context",
+      "scope": "safesend",
+      "description": "Who uses it and what it depends on"
+    },
+    {
+      "type": "container",
+      "scope": "safesend",
+      "description": "Each service owns its data and shares events, not tables",
+      "exclude": [
+        "keycloakdb"
+      ]
+    },
+    {
+      "type": "component",
+      "scope": "wallet",
+      "description": "How money is reserved, moved and released safely"
+    },
+    {
+      "type": "dynamic",
+      "key": "suspicious-payment",
+      "title": "A suspicious payment",
+      "description": "Funds stay reserved until an analyst decides",
+      "steps": [
+        {
+          "from": "web",
+          "to": "gateway",
+          "description": "Sends the payment to",
+          "technology": "JSON over HTTP"
+        },
+        {
+          "from": "gateway",
+          "to": "wallet",
+          "description": "Passes it to",
+          "technology": "JSON over HTTP"
+        },
+        {
+          "from": "wallet",
+          "to": "requested",
+          "description": "Reserves funds and publishes to",
+          "technology": "Kafka"
+        },
+        {
+          "from": "fraud",
+          "to": "requested",
+          "description": "Reads and scores it from",
+          "technology": "Kafka"
+        },
+        {
+          "from": "fraud",
+          "to": "scored",
+          "description": "Publishes REVIEW to",
+          "technology": "Kafka"
+        },
+        {
+          "from": "wallet",
+          "to": "scored",
+          "description": "Keeps funds reserved after reading",
+          "technology": "Kafka",
+          "order": "6a"
+        },
+        {
+          "from": "cases",
+          "to": "scored",
+          "description": "Opens a case after reading",
+          "technology": "Kafka",
+          "order": "6b"
+        },
+        {
+          "from": "analyst",
+          "to": "web",
+          "description": "Approves or rejects in",
+          "technology": "Browser",
+          "order": "7"
+        },
+        {
+          "from": "web",
+          "to": "gateway",
+          "description": "Sends the decision to",
+          "technology": "JSON over HTTP",
+          "order": "8"
+        },
+        {
+          "from": "gateway",
+          "to": "cases",
+          "description": "Passes the decision to",
+          "technology": "JSON over HTTP",
+          "order": "9"
+        },
+        {
+          "from": "cases",
+          "to": "resolved",
+          "description": "Publishes the outcome to",
+          "technology": "Kafka",
+          "order": "10"
+        },
+        {
+          "from": "wallet",
+          "to": "resolved",
+          "description": "Moves or releases funds after reading",
+          "technology": "Kafka",
+          "order": "11"
+        }
+      ]
+    },
+    {
+      "type": "deployment",
+      "environment": "Local demo",
+      "description": "Two gateways and two wallets share the load",
+      "excludeRelationships": [
+        {
+          "from": "web",
+          "to": "gateway"
+        },
+        {
+          "from": "web",
+          "to": "keycloak"
+        }
+      ]
+    }
+  ]
+}
