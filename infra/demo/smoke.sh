@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Proves that a payment goes from request to its end with no manual step: 100.00 is completed, and
-# 5000.00 is held for review. Also proves that nobody can use another customer's account.
+# 5000.00 is held for review. Also proves that nobody can use another customer's account, that both gateways
+# answer, and that only the listed addresses are open. Every login and request goes through the load balancer.
 # Needs: Docker with Compose, and the stack running (docker compose up -d --build --wait).
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 #
@@ -33,8 +34,8 @@ stop() { echo "FAIL $1"; echo "Stopped, because the later checks need this step.
 # Each service's own user. PostgreSQL trusts connections from inside its container, so no password is needed.
 query() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1_user" -d "$1_db" -qtA -F ' ' -c "$2" < /dev/null; }
 
-# The next two run in the Keycloak container, because no port is published, that container already has the
-# demo passwords, and its bash can open connections. It has no curl or wget.
+# The next two run in the Keycloak container, because it already has the demo passwords, so they never leave it,
+# and its bash can open connections. It has no curl or wget. The load balancer accepts only the name localhost.
 # Arguments: user name, and the NAME of the variable with the password. Prints only the token.
 read -r -d '' LOGIN <<'IN_CONTAINER'
 LC_ALL=C
@@ -49,28 +50,31 @@ encode() {
   done
 }
 form="grant_type=password&client_id=safesend-test&scope=openid&username=$1&password=$(encode "${!2}")"
-exec 3<>/dev/tcp/keycloak/8080 || exit 1
-printf 'POST /auth/realms/safesend/protocol/openid-connect/token HTTP/1.0\r\nHost: keycloak:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' "${#form}" "$form" >&3
+exec 3<>/dev/tcp/load-balancer/8080 || exit 1
+printf 'POST /auth/realms/safesend/protocol/openid-connect/token HTTP/1.0\r\nHost: localhost:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' "${#form}" "$form" >&3
 [[ "$(cat <&3)" =~ \"access_token\":\"([^\"]+)\" ]] && echo "${BASH_REMATCH[1]}"
 IN_CONTAINER
 
 # Arguments: method, path, idempotency key. Input: the token on the first line, then the body.
-# Prints the status code on the first line, then the answer.
+# Prints the status code and the name of the gateway on the first line, then the answer.
 read -r -d '' REQUEST <<'IN_CONTAINER'
 LC_ALL=C
 IFS= read -r token
 body=$(cat)
-exec 3<>/dev/tcp/wallet/8080 || exit 1
+exec 3<>/dev/tcp/load-balancer/8080 || exit 1
 {
-  printf '%s %s HTTP/1.0\r\nHost: wallet:8080\r\n' "$1" "$2"
+  printf '%s %s HTTP/1.0\r\nHost: localhost:8080\r\n' "$1" "$2"
   [ -z "$token" ] || printf 'Authorization: Bearer %s\r\n' "$token"
   [ -z "$3" ] || printf 'Idempotency-Key: %s\r\n' "$3"
   [ -z "$body" ] || printf 'Content-Type: application/json\r\nContent-Length: %s\r\n' "${#body}"
   printf '\r\n%s' "$body"
 } >&3
 read -r _ code _ <&3
-while IFS= read -r header <&3 && [ "$header" != $'\r' ]; do :; done
-echo "$code"
+gateway=''
+while IFS= read -r header <&3 && [ "$header" != $'\r' ]; do
+  [[ "${header,,}" == x-served-by:* ]] && gateway=${header#*: }
+done
+echo "$code ${gateway%$'\r'}"
 cat <&3
 IN_CONTAINER
 
@@ -84,12 +88,12 @@ roles_of() {
   tr '_-' '/+' <<< "$claims" | base64 -d 2> /dev/null | grep -oP '"realm_access":\{"roles":\[\K[^]]*'
 }
 
-# Arguments: token or nothing, method, path, body, idempotency key. Sets code and answer.
+# Arguments: token or nothing, method, path, body, idempotency key. Sets code, gateway and answer.
 call() {
   local output
   output=$(printf '%s\n%s' "$1" "${4:-}" \
     | timeout 30 docker compose exec -T keycloak bash -c "$REQUEST" request "$2" "$3" "${5:-}" 2> /dev/null)
-  code=${output%%$'\n'*}
+  read -r code gateway <<< "${output%%$'\n'*}"
   answer=${output#*$'\n'}
 }
 
@@ -126,7 +130,7 @@ read_money() {
 send() {
   local amount=$1
   call "$customer_1_token" POST /api/transfers "$(payment "$amount")" "$run-${amount/./-}"
-  [ "$code" = 202 ] || stop "send $amount: the wallet did not accept the payment, status ${code:-no answer}"
+  [ "$code" = 202 ] || stop "send $amount: the payment was not accepted, status ${code:-no answer}"
   transfer_id=$(grep -oP '"id":"\K[^"]*' <<< "$answer")
   [[ "$transfer_id" =~ ^$UUID$ ]] || stop "send $amount: the answer has no transfer ID"
   ok "send $amount: accepted as transfer $transfer_id"
@@ -190,6 +194,25 @@ roles=$(roles_of <<< "$analyst_token")
 [ "$roles" = '"analyst"' ] && ok "login: analyst1 has the role analyst and no other" \
   || bad "login: analyst1 has the roles ${roles:-none}, expected only \"analyst\""
 
+echo "== Load balancer"
+served=''
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  call "$customer_1_token" GET "/api/accounts/$SENDER"
+  [ "$code" = 200 ] && served+=" $gateway"
+  [[ "$served" == *gateway-1* && "$served" == *gateway-2* ]] && break
+done
+[[ "$served" == *gateway-1* && "$served" == *gateway-2* ]] && ok "gateways: both answer" \
+  || bad "gateways: expected answers from both, but got them from:${served:- none}"
+# With a customer's token, so that a 404 cannot hide a missing login.
+for path in / /actuator/health /swagger-ui/index.html /v3/api-docs /api/../actuator/health /auth/admin/ /auth/admin/master/console/ \
+  /auth/realms/master/protocol/openid-connect/token /auth/realms/safesend/account/ /auth/realms/safesend/clients-registrations/default \
+  /auth/health/ready /auth/metrics /auth/resources/../admin/ /auth/resources/%2e%2e/admin/ /auth//admin/; do
+  call "$customer_1_token" GET "$path"
+  # NGINX's own words, because Keycloak or a gateway could also say 404.
+  [ "$code" = 404 ] && [[ "$answer" == *'There is nothing at this address.'* ]] && ok "closed: $path, 404" \
+    || bad "closed: $path gave ${code:-no answer}, or the 404 did not come from the load balancer"
+done
+
 echo "== Access"
 last_audit_id=$(query wallet "SELECT coalesce(max(id), 0) FROM audit_log") || stop "access: could not read the audit log"
 check_refused "nobody, without a token," "" 401
@@ -227,7 +250,7 @@ check_audit 100.00 "$small" APPROVE COMPLETED
 check_audit 5000.00 "$large" REVIEW IN_REVIEW
 
 echo "== Service logs"
-for service in wallet fraud; do
+for service in load-balancer gateway-1 gateway-2 wallet fraud; do
   # An empty log would pass without proving anything. A matching line is not printed, only that there is one.
   if ! logs=$(docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null) || [ -z "$logs" ]; then
     bad "logs: could not read the $service log, or it is empty"
@@ -244,7 +267,7 @@ log=$(cat)
 [ -n "$log" ] && [ -n "$DEMO_CUSTOMER_PASSWORD" ] && [ -n "$DEMO_ANALYST_PASSWORD" ] &&
   [[ "$log" != *"$DEMO_CUSTOMER_PASSWORD"* && "$log" != *"$DEMO_ANALYST_PASSWORD"* ]]
 IN_CONTAINER
-for service in postgres kafka keycloak wallet fraud; do
+for service in load-balancer gateway-1 gateway-2 postgres kafka keycloak wallet fraud; do
   if ! logs=$(docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null) || [ -z "$logs" ]; then
     bad "logs: could not read the $service log, or it is empty"
   elif grep -qE 'eyJ[A-Za-z0-9_-]+[.]eyJ' <<< "$logs"; then

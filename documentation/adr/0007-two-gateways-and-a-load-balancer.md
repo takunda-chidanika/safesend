@@ -1,0 +1,36 @@
+# 7. Two gateways behind a load balancer, and a POST is never sent again
+
+**Status:** accepted, 27 December 2026
+
+**Context:** customers must reach SafeSend from their own computer, and one gateway must be able to die without stopping it. Every extra step between customer and wallet is also a place where a payment could be sent twice.
+
+**Decision:** two layers. NGINX has the only published port, `127.0.0.1:8080`. It shares requests between two gateways and passes login pages to Keycloak. The gateways know the routes, check the token and pass it on. The wallet still checks everything again.
+
+**A POST is never sent again:** when a connection breaks halfway, nobody can tell whether the wallet got the payment. NGINX therefore passes a `POST` to the other gateway only if nothing had been sent yet. Its setting `non_idempotent` would remove that rule and must never be added. The gateway does not retry at all. The customer gets `502` or `504` and tries again with the same `Idempotency-Key`, and the wallet then answers with the first payment. A `GET` may go to the other gateway, because reading twice changes nothing.
+
+**Time limits get shorter towards the inside:** NGINX waits 15 seconds and the gateway 10. The inner one gives up first and can say what went wrong. Idle connections work the same way: NGINX closes them after 10 seconds and the gateway keeps them at least 30, so NGINX does not send a `POST` on a connection that is just closing.
+
+**Networks:**
+
+| Network | Who is on it |
+|---|---|
+| `front` | NGINX, both gateways, Keycloak |
+| `services` | Both gateways, wallet |
+| `data` | PostgreSQL, Kafka, wallet, fraud, Keycloak |
+
+A container reaches only those it shares a network with. So the gateways cannot reach Kafka, which has no login, or the databases, and NGINX cannot reach the wallet. `infra/check_platform.sh` compares the Compose file with this table. `services` and `data` have no route to the internet. `front` has one, because Docker cannot publish a port without it.
+
+**The admin console is closed on the published port**, as ADR 0006 requires. Admin work is done inside the Keycloak container, see `infra/keycloak/README.md`.
+
+**Rate limits:** one for `/api/` and a stricter one for login. They slow down password guessing and floods of fake tokens.
+
+**The limits:**
+
+- The networks separate containers from each other, not from this computer. On Linux a program here can normally open a container's own address directly, past NGINX, its rate limits and the closed admin console. The `master` realm has no lockout, so such a program can try the administrator's password as often as it likes. Other computers cannot use the published port.
+- Docker gives NGINX the same address for every caller from this computer. So everyone shares one rate limit, and one busy caller can use it up for all. That is fine for a local demo. A real deployment needs the caller's own address.
+- While a gateway is gone, NGINX keeps its old address if Docker's DNS answers with an error instead of "not found". If Keycloak restarts in that time and gets this address, some `/api/` requests get Keycloak's `404` until the gateway is back. No payment is made by that.
+- Keycloak believes the forwarding headers of every container that reaches it. A container could fake its address in Keycloak's log, but not the token issuer, which is fixed.
+- There is no HTTPS, so the port must stay on `127.0.0.1`.
+- NGINX, Keycloak, PostgreSQL, Kafka and the wallet each run once. If one stops, so does its part.
+
+**Rejected:** publishing both gateways, which leaves the choice and the retry to every caller. Moving to the other gateway on `502`, `503` or `504`, because a gateway that answers has already handled the request. One network for everything, where a broken gateway could send events to Kafka.

@@ -2,9 +2,9 @@
 
 Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. When the fraud decision arrives, it moves or releases the money.
 
-> **Publish no port for this service.** Every call needs a customer's token, but there is no HTTPS, and health and the API documentation are open to anyone who can reach the wallet. Only the load balancer will get a port.
+> **Publish no port for this service.** Every call needs a customer's token, but there is no HTTPS, and health and the API documentation are open to anyone who can reach the wallet. Only the load balancer has a port, and it does not open those pages.
 >
-> **Kafka has no login.** Any container on the Docker network could publish a decision. The audit actor `fraud-service` is therefore assumed, not verified.
+> **Kafka has no login.** Any container on the `data` network could publish a decision: PostgreSQL, fraud, Keycloak and the wallet itself. The audit actor `fraud-service` is therefore assumed, not verified.
 
 ## API
 
@@ -23,10 +23,10 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 - Amounts are text with two decimals. A JSON number is refused.
 - After a `500`, a `503` or a timeout, send the same request with the same key.
 
-Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-docs`. No port is published, so on Linux open the container's own address:
+Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-docs`. The load balancer does not open them, so on Linux open the container's own address:
 
 ```bash
-echo "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q wallet)"):8080/swagger-ui/index.html"
+echo "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' "$(docker compose ps -q wallet)" | head -n 1):8080/swagger-ui/index.html"
 ```
 
 The pages open without a token. "Try it out" sends real requests to the demo wallet, so without a token it gets `401`.

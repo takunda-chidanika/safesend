@@ -1,9 +1,63 @@
 name: safesend
 
-# Nothing here publishes a port. Only the load balancer will, on 127.0.0.1:8080.
+# Two of the same. Only NGINX has a published port.
+x-gateway: &gateway
+  build: ./gateway
+  networks: [front, services]
+  environment: &gateway-environment
+    WALLET_URL: http://wallet:8080
+    # The name inside every token, and the address where the gateway fetches the public keys.
+    SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
+    SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
+  # No depends_on: a gateway starts without the wallet and Keycloak, and answers with an error until they are there.
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 60s
+    start_interval: 2s
+  mem_limit: 384m
+
 services:
+  # The only published port, and only for this computer. Without 127.0.0.1 the whole local network could reach it.
+  load-balancer:
+    image: nginx:1.30.9-alpine
+    # The image's own nginx user. It cannot use a port below 1024, and does not need to.
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    networks: [front]
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ./load-balancer/nginx.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      # Answers only inside this container. It says that NGINX runs, not that a gateway does.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    mem_limit: 64m
+
+  gateway-1:
+    <<: *gateway
+    environment:
+      <<: *gateway-environment
+      INSTANCE_NAME: gateway-1
+
+  gateway-2:
+    <<: *gateway
+    environment:
+      <<: *gateway-environment
+      INSTANCE_NAME: gateway-2
+
   postgres:
     image: postgres:18.7-alpine3.25
+    networks: [data]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is required, see .env.example}
       WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?is required, see .env.example}
@@ -30,6 +84,7 @@ services:
 
   kafka:
     image: apache/kafka:4.4.0
+    networks: [data]
     # Starts the one-shot topic step next to the broker. A separate container that exits would make
     # "docker compose up --wait" fail, or succeed before the topics exist.
     init: true
@@ -70,12 +125,15 @@ services:
   # Development mode over HTTP, for a local demo. This is not production security.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.4
+    networks: [front, data]
     # Imports the realm only if it does not exist. infra/keycloak/README.md says how to import a change.
     command: ["start-dev", "--import-realm"]
     environment:
       # The browser's address. Every token names it as issuer, whatever address the caller used.
       KC_HOSTNAME: http://localhost:8080/auth
       KC_HTTP_RELATIVE_PATH: /auth
+      # Read the caller's address from the X-Forwarded headers, which NGINX always overwrites.
+      KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
       KC_DB: postgres
       KC_DB_URL_HOST: postgres
@@ -114,6 +172,7 @@ services:
 
   wallet:
     build: ./wallet-service
+    networks: [services, data]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet_db
       SPRING_DATASOURCE_USERNAME: wallet_user
@@ -138,6 +197,7 @@ services:
 
   fraud:
     build: ./fraud-service
+    networks: [data]
     environment:
       FRAUD_MODE: LEGACY
       DB_HOST: postgres
@@ -158,6 +218,16 @@ services:
       start_period: 60s
       start_interval: 2s
     mem_limit: 256m
+
+# Who can reach whom. A container finds and reaches only the containers it shares a network with, so the gateways
+# cannot reach PostgreSQL or Kafka, and NGINX cannot reach the wallet. "internal" also means no way to the internet.
+networks:
+  # Not internal, because Docker cannot publish a port from an internal network.
+  front:
+  services:
+    internal: true
+  data:
+    internal: true
 
 volumes:
   postgres-data:

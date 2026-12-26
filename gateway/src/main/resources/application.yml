@@ -1,0 +1,40 @@
+# The addresses and the name of this gateway come from the environment, see docker-compose.yml.
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          # Rewrites a form before it is passed on. The wallet must see the body as it was sent.
+          form-filter:
+            enabled: false
+          # Needed to send the wallet a length instead of pieces.
+          remove-content-length-request-headers-filter:
+            enabled: false
+  servlet:
+    multipart:
+      # Otherwise Spring reads an upload itself, and stores it on disk.
+      enabled: false
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  tomcat:
+    # NGINX keeps an idle connection for 10 seconds. If the gateway closed it first, a payment could get lost on it.
+    keep-alive-timeout: 60s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    # At INFO these two repeat an address, header or parameter that they cannot read, and it may hold a token.
+    org.apache.coyote.http11: warn
+    org.apache.tomcat.util.http: warn
+    # Repeats an address without a route, which may hold an account ID.
+    org.springframework.web.servlet.PageNotFound: error

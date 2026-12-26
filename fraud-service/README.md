@@ -2,7 +2,7 @@
 
 Decides whether a payment is approved or goes to a person. It reads `transfer.requested` from Kafka and answers with `transfer.scored`. Both events are described in `contracts/`.
 
-> **Kafka has no login yet.** Any container on the Docker network could publish a request. That is why this service publishes no port and why its input is checked strictly.
+> **Kafka has no login yet.** Any container on the `data` network could publish a request: PostgreSQL, Keycloak, the wallet and this service. That is why this service publishes no port and why its input is checked strictly.
 
 ## The rule
 
