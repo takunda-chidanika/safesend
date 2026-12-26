@@ -20,7 +20,7 @@ This is the old rule. `FRAUD_MODE` must be `LEGACY`. With any other value the se
 3. Publish the event and wait for Kafka to confirm.
 4. Commit the offset.
 
-- A repeated event publishes the saved decision again, with the same `eventId`. It is never decided twice.
+- A repeated event publishes the saved decision, always with the same `eventId`. It is never decided twice.
 - An event that cannot be processed is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
 - If Kafka or the database is down, the service keeps trying to connect.
 
@@ -32,10 +32,10 @@ The reasons are in `documentation/adr/0005-save-publish-commit.md`.
 
 ## Audit log
 
-Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or, for a repeat, `REPUBLISHED`, with IDs and codes only.
+Each decision adds one row to `audit_log`: `APPROVE` or `REVIEW`, with IDs and codes only. `REPUBLISHED` is added when the saved decision was published on a later attempt. The first attempt may not have reached Kafka.
 
 - A decision and its row are saved together, so neither exists without the other.
-- The row of a repeat is written after publishing. If it cannot be written, the event is tried again.
+- The `REPUBLISHED` row is written after publishing. If it cannot be written, the event is tried again.
 - An event that is still being retried is only in the technical log, because nothing has been done yet.
 - Triggers refuse changes. They stop mistakes, not an attacker with the service's password: `fraud_user` owns the table, so it could remove the triggers.
 

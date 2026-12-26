@@ -14,5 +14,8 @@ class DecisionStore(Protocol):
         ...
 
     async def add_republished(self, request: ScoreRequest) -> None:
-        """Records in the audit log that a saved decision was published again."""
+        """Records in the audit log that a saved decision was published on a later attempt.
+
+        The first attempt may not have reached Kafka.
+        """
         ...

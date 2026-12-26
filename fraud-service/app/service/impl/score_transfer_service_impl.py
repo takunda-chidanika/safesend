@@ -27,5 +27,6 @@ class ScoreTransferServiceImpl:
         if saved is None or saved.transfer != request.transfer:
             raise EventRefused("The transfer was already decided with other details")
         await self._events.publish(saved.transfer, saved.event)
-        # After publishing, so that the audit log never claims a repeat that did not happen.
+        # After publishing, so that the entry is true. The first attempt may never have reached Kafka, so this can be
+        # the first time that the event is published.
         await self._decisions.add_republished(request)

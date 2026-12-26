@@ -111,6 +111,8 @@ async def test_recovers_after_stopping_between_saving_and_publishing(world: Worl
         await world.wait_for(event)
         await world.wait_until_committed(1)
     assert await world.decisions() == 1
+    # Published for the first time, but on a later attempt.
+    assert await world.audit(event) == ["APPROVE", "REPUBLISHED"]
 
 
 async def test_recovers_after_stopping_between_publishing_and_the_commit(
