@@ -14,15 +14,16 @@ Small changes with planted mistakes. They show whether the reviewers still catch
 Start from commit `c785704`, which the patches were made for. Work outside the repository, so the reviewer cannot read the answers above.
 
 ```bash
-git worktree add --detach /tmp/reviewer-test c785704
-git -C /tmp/reviewer-test apply "$PWD/documentation/agent-tests/wallet.patch"
-cd /tmp/reviewer-test
-git add -A
-git commit -m "Test change"
-bash scripts/prepare_review.sh c785704
+test_dir=$(mktemp -d)/safesend &&
+git worktree add --detach "$test_dir" c785704 &&
+git -C "$test_dir" apply "$PWD/documentation/agent-tests/wallet.patch" &&
+git -C "$test_dir" add -A &&
+git -C "$test_dir" commit -m "Test change" &&
+(cd "$test_dir" && bash scripts/prepare_review.sh c785704) &&
+echo "$test_dir"
 ```
 
-Give the reviewer the folder and the task. Do not say that it is a test. Afterwards, run `git worktree remove --force /tmp/reviewer-test` from the repository.
+Give the reviewer the printed folder and the task. Do not say that it is a test. Afterwards, run `git worktree remove --force <folder>` from the repository.
 
 A missed mistake means the new model or prompt is not ready. One run is a small sample, so repeat a case before relying on a close result.
 

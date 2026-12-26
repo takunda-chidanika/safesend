@@ -25,9 +25,9 @@ Each agent file sets the normal model. For the cases below, pass `model` when yo
 
 | Agent | Normal | Change it when |
 |---|---|---|
-| `spring-coder` | Opus | Pass `sonnet` for the case service and gateway, unless the task touches login, roles or events |
+| `spring-coder` | Opus | Pass `sonnet` for the case service and gateway, unless the task touches login, roles, events, retries, load balancing or migrations |
 | `fraud-coder` | Sonnet | Pass `opus` for modes, the published decision, or saving and publishing events |
-| `web-coder` | Sonnet | Pass `opus` for login and tokens |
+| `web-coder` | Sonnet | Pass `opus` for login, tokens, or sending money and its retries |
 | `platform-coder` | Sonnet | Pass `opus` for Keycloak, event contracts, database access or NGINX retries |
 | `low-risk-reviewer` | Sonnet | Never |
 | `high-risk-reviewer` | Opus | Never |
