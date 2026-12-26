@@ -89,8 +89,8 @@ same "POST, refused connection: gateway 1 received 0 and gateway 2 received 4" "
 echo "== A GET may go to the other gateway"
 start_as ok
 stub gateway-1 /mode/close > /dev/null
-codes=''
-for _ in 1 2 3 4; do codes+=$(get "$ACCOUNT"); done
+# One call for all four, because gateway 1 is tried again after 5 seconds.
+codes=$(status "http://localhost:8080$ACCOUNT?code=SECRET-QUERY&n=[1-4]")
 same "GET, gateway 1 closes without an answer: the caller still gets 200" "$codes" 200200200200
 same "GET: gateway 1 received one, then was left out" "$(stub gateway-1 /count)" 1
 start_as 503
@@ -256,10 +256,15 @@ same "100 payments one after another, as fast as possible, are all accepted" "$(
 same "and each reached a gateway once" "$(total)" 100
 sleep 5
 [ "$(answers 429 600 50 "$ACCOUNT")" -gt 0 ] && ok "a flood of 600 API requests meets the limit" || bad "600 API requests at once met no limit"
-problem_headers=$(in_client sh -c "for i in \$(seq 40); do curl -s -D - -o /dev/null http://localhost:8080$LOGIN/auth; done" | tr -d '\r')
-grep -q '^HTTP/1.1 429' <<< "$problem_headers" && grep -q '^Retry-After: 5$' <<< "$problem_headers" \
-  && ok "40 login requests meet the stricter limit, and the answer has Retry-After" || bad "40 login requests met no limit, or Retry-After is missing"
-problem 429 'Wait 5 seconds' "http://localhost:8080$LOGIN/auth"
+# One call for all 40, because a place becomes free every half second. A later call could get one.
+flood=$(in_client curl -s -i "http://localhost:8080$LOGIN/auth?n=[1-40]" | tr -d '\r')
+refused=$(grep -A 12 'HTTP/1.1 429' <<< "$flood")
+if [[ "$refused" == *'Content-Type: application/problem+json'* && "$refused" == *'Retry-After: 5'* \
+  && "$refused" == *'"status":429,'*'Wait 5 seconds'* ]]; then
+  ok "40 login requests meet the stricter limit: 429 is a problem detail with Retry-After"
+else
+  bad "40 login requests met no limit, or the 429 is no problem detail with Retry-After"
+fi
 sleep 11
 same "after a pause, 20 login requests in a row all get 200" "$(answers 200 20 1 $LOGIN/auth)" 20
 
@@ -276,8 +281,13 @@ echo "== Logs"
 get /api/accounts/1000000001 > /dev/null
 get /api/SECRET-PATH > /dev/null
 request -X POST -d 'password=SECRET-BODY' "http://localhost:8080$LOGIN/token" > /dev/null
-logs=$(docker compose logs --no-color --no-log-prefix load-balancer 2> /dev/null)
-for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" 'GET (other) 200'; do
+# Docker may need a moment to store the last line.
+for _ in $(seq 20); do
+  logs=$(docker compose logs --no-color --no-log-prefix load-balancer 2> /dev/null)
+  grep -qF "POST $LOGIN/token 200" <<< "$logs" && break
+  sleep 0.5
+done
+for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" 'GET (other) 200' "POST $LOGIN/token 200"; do
   grep -qF -- "$expected" <<< "$logs" && ok "the log shows: $expected" || bad "the log does not show: $expected"
 done
 if [ -z "$logs" ] || grep -qE 'SECRET|FORGED|1000000001|[?][a-z]|evil' <<< "$logs"; then

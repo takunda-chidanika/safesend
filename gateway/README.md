@@ -19,7 +19,7 @@ The front door to the wallet. It checks the token, passes three calls on to the 
 
 ## A payment is never sent twice
 
-If a connection breaks after a `POST` was sent, nobody knows whether the wallet has booked it. Sending it again could be a second payment. So the gateway has no retry, and tells the customer to try again with the same `Idempotency-Key`. The wallet then answers with the first payment.
+If a connection breaks after a `POST` was sent, nobody knows whether the wallet has booked it. Sending it again could be a second payment. So the gateway never sends a `POST` again, and tells the customer to try again with the same `Idempotency-Key`. The wallet then answers with the first payment.
 
 | What happened | Answer | Has the wallet seen it? |
 |---|---|---|
@@ -29,7 +29,7 @@ If a connection breaks after a `POST` was sent, nobody knows whether the wallet 
 | No answer within 10 seconds | `504` | Unknown |
 
 - **The client is Java's `HttpClient`, chosen by hand.** Java's older one, `HttpURLConnection`, can send a `POST` again by itself when a kept connection turns out to be closed.
-- `HttpClient` does send a `GET` again, once, when the connection ends before the first byte of an answer. That cannot be switched off, and reading twice is harmless. For a `POST` it needs the setting `jdk.httpclient.enableAllMethodRetry`, which the gateway fixes to `false`.
+- `HttpClient` does send a `GET` again, once, when the connection ends before the first byte of an answer. That cannot be switched off. Reading twice moves no money, but the wallet records every refused read, so a refused `GET` can then be in the audit log twice. For a `POST` it needs the setting `jdk.httpclient.enableAllMethodRetry`, which the gateway fixes to `false`.
 - HTTP/1.1 only, because over HTTP/2 the client can repeat a `POST` that the other side says it did not process.
 - Idle connections to the wallet are closed after 10 seconds. The wallet closes them after 20, and a payment sent at exactly that moment would end in a `502`.
 - If a large answer breaks off after the status was already sent, the gateway cuts the connection, so half an answer never looks complete.

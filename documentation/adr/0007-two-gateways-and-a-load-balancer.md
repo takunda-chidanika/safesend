@@ -6,7 +6,9 @@
 
 **Decision:** two layers. NGINX has the only published port, `127.0.0.1:8080`. It shares requests between two gateways and passes login pages to Keycloak. The gateways know the routes, check the token and pass it on. The wallet still checks everything again.
 
-**A POST is never sent again:** when a connection breaks halfway, nobody can tell whether the wallet got the payment. NGINX therefore passes a `POST` to the other gateway only if nothing had been sent yet. Its setting `non_idempotent` would remove that rule and must never be added. The gateway does not retry at all. The customer gets `502` or `504` and tries again with the same `Idempotency-Key`, and the wallet then answers with the first payment. A `GET` may go to the other gateway, because reading twice changes nothing.
+**A POST is never sent again:** when a connection breaks halfway, nobody can tell whether the wallet got the payment. NGINX therefore passes a `POST` to the other gateway only if nothing had been sent yet. Its setting `non_idempotent` would remove that rule and must never be added. The gateway never sends a `POST` again either. The customer gets `502` or `504` and tries again with the same `Idempotency-Key`, and the wallet then answers with the first payment.
+
+**A GET may be sent again:** NGINX may pass it to the other gateway, and Java's HTTP client in the gateway may send it to the wallet once more if the connection ends before an answer. Reading moves no money. But the wallet records every refused read, so one refused `GET` can be in the audit log more than once.
 
 **Time limits get shorter towards the inside:** NGINX waits 15 seconds and the gateway 10. The inner one gives up first and can say what went wrong. Idle connections work the same way: NGINX closes them after 10 seconds and the gateway keeps them at least 30, so NGINX does not send a `POST` on a connection that is just closing.
 

@@ -47,14 +47,23 @@ TOKEN=$(printf '%s' "$PASSWORD" | curl -s http://localhost:8080/auth/realms/safe
   -d grant_type=password -d client_id=safesend-test -d username=customer1 --data-urlencode password@- \
   | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p')
 unset PASSWORD
+```
 
+Choose a key for this payment. A new key means a new payment:
+
+```bash
 KEY="payment-$(date +%s)"
+```
+
+Send it:
+
+```bash
 printf 'Authorization: Bearer %s' "$TOKEN" | curl -i http://localhost:8080/api/transfers \
   -H @- -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" \
   -d '{"senderAccountId":"11111111-1111-4111-8111-111111111111","recipientAccountNumber":"1000000002","amount":"100.00","currency":"ZAR"}'
 ```
 
-The answer is `202`, and `X-Served-By` names the gateway. The token lasts 5 minutes. After a `502`, a `504` or no answer, send the same payment again with the **same** `KEY`. It is never paid twice.
+The answer is `202`, and `X-Served-By` names the gateway. The token lasts 5 minutes. After a `502`, a `504` or no answer, repeat **only the last command**. It uses the same `KEY`, so the payment is not made twice. If the token has expired, get a new one first, but keep the `KEY`.
 
 `bash infra/demo/smoke.sh` checks the whole route on a fresh database, and `bash infra/check_platform.sh` checks the platform.
 
