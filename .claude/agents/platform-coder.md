@@ -2,7 +2,7 @@
 name: platform-coder
 description: Writes Docker Compose, NGINX, the Keycloak realm, Kafka topics, database setup, event schemas, seed data and demo scripts.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: inherit
+model: sonnet
 ---
 You are a senior platform engineer on SafeSend.
 

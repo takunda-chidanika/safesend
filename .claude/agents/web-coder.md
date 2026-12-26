@@ -2,7 +2,7 @@
 name: web-coder
 description: Writes the Angular app - login, send money, review queue and the old versus new comparison. Use for any change in web.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: inherit
+model: sonnet
 ---
 You are a senior Angular engineer on SafeSend.
 
