@@ -87,6 +87,29 @@ services:
       start_interval: 2s
     mem_limit: 640m
 
+  fraud:
+    build: ./fraud-service
+    environment:
+      FRAUD_MODE: LEGACY
+      DB_HOST: postgres
+      DB_NAME: fraud_db
+      DB_USER: fraud_user
+      DB_PASSWORD: ${FRAUD_DB_PASSWORD:?is required, see .env.example}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    # Not Kafka: the service keeps trying to connect to it by itself.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Healthy means that the consumer is running. The slim image has no curl or wget. Any error status raises.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 256m
+
 volumes:
   postgres-data:
   kafka-data:

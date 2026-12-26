@@ -1,0 +1,74 @@
+"""Wires the layers together. Start it with: python -m app.main"""
+import asyncio
+import os
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import partial
+
+import asyncpg
+import uvicorn
+from fastapi import FastAPI
+
+from app.config.logs import configure_logging
+from app.config.settings import Settings, SettingsError
+from app.controller.health import router
+from app.messaging.scored_event_publisher import ScoredEventPublisher
+from app.messaging.transfer_consumer import TransferConsumer
+from app.repository.migration_runner import migrate
+from app.repository.postgres_decision_store import PostgresDecisionStore
+from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImpl
+
+PORT = 8000
+# Docker kills the container after 10 seconds. This and closing two Kafka clients (2 seconds each) stay below that.
+STOP_SECONDS = 4
+
+
+@asynccontextmanager
+async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
+    """The consumer runs while the "async with" block does."""
+    # min_size=0 connects only when needed, so a database that is down does not stop the start.
+    database = await asyncpg.create_pool(
+        host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
+        password=settings.db_password, min_size=0, max_size=2, timeout=5, command_timeout=10,
+    )
+    publisher = ScoredEventPublisher(settings.kafka_bootstrap_servers, settings.scored_topic)
+    service = ScoreTransferServiceImpl(PostgresDecisionStore(database), publisher)
+    consumer = TransferConsumer(settings.kafka_bootstrap_servers, settings.requested_topic, settings.consumer_group,
+                                service, prepare=partial(migrate, database))
+    task = asyncio.create_task(consumer.run())
+    try:
+        yield consumer
+    finally:
+        consumer.stop()
+        await asyncio.wait({task}, timeout=STOP_SECONDS)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await publisher.stop()
+        database.terminate()
+
+
+def create_app(settings: Settings) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with running(settings) as consumer:
+            app.state.is_healthy = consumer.is_healthy
+            yield
+
+    app = FastAPI(title="fraud-service", lifespan=lifespan)
+    app.include_router(router)
+    return app
+
+
+def main() -> None:
+    configure_logging()
+    try:
+        settings = Settings.from_environment(os.environ)
+    except SettingsError as error:
+        sys.exit(f"The fraud service does not start: {error}")
+    # In the container every interface is needed. Compose publishes no port.
+    uvicorn.run(create_app(settings), host="0.0.0.0", port=PORT, access_log=False, log_config=None)
+
+
+if __name__ == "__main__":
+    main()

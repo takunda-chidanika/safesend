@@ -1,0 +1,6 @@
+-c requirements.txt
+-r requirements.in
+jsonschema==4.26.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+testcontainers==4.16.0

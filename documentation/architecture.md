@@ -41,12 +41,18 @@ The reasons are in `documentation/adr/0002-java-version-per-service.md`.
 
 ## Python layout
 
-The fraud service stays in Python because it holds the AI and later the trained model. It uses the same names:
+The fraud service stays in Python because it holds the AI and later the trained model. It uses the same folders as the Java services. A folder exists only once something is in it:
 
 ```text
 fraud-service/app/
-  main.py  config/  controller/  service/  service/port/
-  domain/  repository/  messaging/  client/  exception/
+  main.py             wires the layers together
+  controller/         REST endpoints, thin
+  service/            interfaces, as typing.Protocol
+    impl/             their implementations
+  domain/  enums/     business rules and types, plain Python
+  repository/         PostgreSQL access, with migrations/ inside
+  messaging/          Kafka consumer and publisher
+  config/             settings and logging
 fraud-service/tests/
 ```
 
@@ -68,7 +74,7 @@ A request goes `controller` to `service` to `repository` to `entity`. Services c
 
 The money rules in `domain` know nothing about Spring, HTTP or the database. The architecture tests in `documentation/templates/` enforce this. Copy one into each service when the service is created.
 
-The Python service keeps `service/port/`, and its own template checks that.
+The Python service is stricter: its `service` never imports `repository` or `client`. The interfaces it needs are in `service/`, next to those of the use cases, and its own template checks that.
 
 ## Clean code rules
 
