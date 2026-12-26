@@ -27,6 +27,15 @@ The web app uses Angular Material with one theme. Every colour is written down o
 - The main button is lime. All other buttons are light navy, or mid navy when they sit on navy.
 - Use the chart colours only for old and new on the comparison screen, never for text, buttons or statuses. Label each series in words, because the two colours are close in brightness.
 
+## Dark areas
+
+`styles.scss` switches links, focus outlines and text, outlined and icon buttons to readable colours, depending on where they are:
+
+- **`.on-navy`**: put this class on every element with a navy background, such as the side menu or the sign-in page, and around every `mat-toolbar`. Buttons become mid navy with white text, links white and focus outlines lime. Without it, a toolbar shows white text on light navy buttons.
+- **`.on-navy main`**: a `main` element inside a navy area is the white card on the sign-in page. It gets the normal colours back. Do not put a navy area inside a `main` without adding `.on-navy` to it again.
+
+The class does not set the background, the normal text colour or the heading colour. The component does that. Headings are navy by default, so give them a light colour on navy. Short messages (the Material snack bar) are handled already.
+
 ## Setting up the app
 
 Copy the templates when the Angular app is created:
@@ -36,9 +45,24 @@ Copy the templates when the Angular app is created:
 | `documentation/templates/web/_theme.scss` | `web/src/theme/_theme.scss` |
 | `documentation/templates/web/styles.scss` | `web/src/styles.scss` |
 | `documentation/templates/web/check-colours.mjs` | `web/tools/check-colours.mjs` |
+| `documentation/templates/web/check-colours.test.mjs` | `web/tools/check-colours.test.mjs` |
 
 After that, the copies in `web/` are the ones to change.
 
 The app needs `@angular/material`, `@angular/cdk` and `@fontsource/roboto`, each pinned to an exact version. Keep Material and the CDK on the same version.
 
-Add `node tools/check-colours.mjs` to the `lint` script in `web/package.json`. It runs from `web/` and fails when it finds a colour outside the theme. It is a text search, so reviewers should still look for colours it cannot recognise, such as `'orange'`.
+## The colour check
+
+`check-colours.mjs` fails when it finds a colour outside the theme. CI runs `npm ci`, `npm test` and `npm run build`, but not lint, so add the check to `scripts` in `web/package.json` as `prebuild`. npm then runs it before every build:
+
+```json
+"prebuild": "node --test tools/check-colours.test.mjs && node tools/check-colours.mjs"
+```
+
+The first half tests the check itself. To run either by hand, use the same commands from `web/`. Both need Node 22 or later and nothing else.
+
+It is a text search that reads one line at a time, so it has limits:
+
+- It misses less common colour names, such as `'teal'`, and names that are not beside a colour property, such as `isNew ? 'green' : 'red'`.
+- In TypeScript and HTML it misses a hex value alone on its own line.
+- It wrongly reports text that looks like a hex value, such as `Payment: #1234` or an id in quotes like `'#add'`. Reword the text or rename the id.

@@ -4,6 +4,16 @@
 @use 'theme/theme';
 @use '@angular/cdk';
 
+// The label or icon of a button, and the layer Material puts over it on hover, focus and press.
+@mixin button-content($colour) {
+  --mat-button-text-label-text-color: #{$colour};
+  --mat-button-text-state-layer-color: #{$colour};
+  --mat-button-outlined-label-text-color: #{$colour};
+  --mat-button-outlined-state-layer-color: #{$colour};
+  --mat-icon-button-icon-color: #{$colour};
+  --mat-icon-button-state-layer-color: #{$colour};
+}
+
 html {
   @include theme.theme;
 }
@@ -27,44 +37,49 @@ h3 {
 }
 
 a {
-  color: var(--safesend-mid-navy);
+  color: var(--link-colour);
 }
 
 :focus-visible {
-  outline: 3px solid var(--safesend-mid-navy);
+  outline: 3px solid var(--focus-colour);
   outline-offset: 2px;
 }
 
-// The menu, the top bar and the sign-in pages are dark.
-.on-navy :focus-visible {
-  outline-color: var(--safesend-lime);
+// Links, focus outlines and buttons read their colours from the area they are in. On navy they
+// change together, so a button never gets a dark background with a dark label.
+html {
+  --link-colour: var(--safesend-mid-navy);
+  --focus-colour: var(--safesend-mid-navy);
+  --button-background: var(--safesend-light-navy);
 }
 
-// Every button has a visible background. The main button is lime, all others are light navy.
+// The menu, the top bar, the sign-in pages and short messages are dark.
+.on-navy,
+.mat-mdc-snack-bar-container {
+  --link-colour: var(--safesend-white);
+  --focus-colour: var(--safesend-lime);
+  --button-background: var(--safesend-mid-navy);
+
+  --mat-snack-bar-button-color: var(--safesend-white);
+
+  @include button-content(var(--safesend-white));
+}
+
+// The white card on the dark sign-in pages. "initial" gives the buttons their normal colours back.
+.on-navy main {
+  --link-colour: var(--safesend-mid-navy);
+  --focus-colour: var(--safesend-mid-navy);
+  --button-background: var(--safesend-light-navy);
+
+  @include button-content(initial);
+}
+
+// Every button has a visible background. The main button is lime, all others use the area colour.
 .mat-mdc-button,
 .mat-mdc-outlined-button,
 .mat-mdc-icon-button {
   &:not(.mat-mdc-button-disabled) {
-    background-color: var(--safesend-light-navy);
-  }
-}
-
-.on-navy,
-.mat-mdc-snack-bar-container {
-  .mat-mdc-button,
-  .mat-mdc-icon-button {
-    &:not(.mat-mdc-button-disabled) {
-      background-color: var(--safesend-mid-navy);
-    }
-  }
-
-  // The white card on the dark sign-in pages.
-  main .mat-mdc-button,
-  main .mat-mdc-outlined-button,
-  main .mat-mdc-icon-button {
-    &:not(.mat-mdc-button-disabled) {
-      background-color: var(--safesend-light-navy);
-    }
+    background-color: var(--button-background);
   }
 }
 
