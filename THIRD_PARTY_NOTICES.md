@@ -13,6 +13,9 @@ This is the planned list. Licences can change between versions, so confirm each 
 | PostgreSQL | PostgreSQL Licence | No |
 | NGINX | BSD 2-Clause | No |
 | Angular | MIT | No |
+| Angular Material and CDK | MIT | No |
+| Roboto font | SIL Open Font License 1.1 | No |
+| Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
 | FastAPI | MIT | No |
 | Excalifont, Lilita One and Nunito fonts (embedded in `documentation/system-design.svg`) | SIL Open Font License 1.1 | No |
 | Testcontainers, ArchUnit (tests only) | MIT, Apache 2.0 | No |

@@ -1,0 +1,102 @@
+@use '@fontsource/roboto/latin-400.css';
+@use '@fontsource/roboto/latin-500.css';
+@use '@fontsource/roboto/latin-700.css';
+@use 'theme/theme';
+@use '@angular/cdk';
+
+html {
+  @include theme.theme;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--safesend-page);
+  color: var(--safesend-dark-navy);
+  font: var(--mat-sys-body-medium);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--safesend-navy);
+}
+
+a {
+  color: var(--safesend-mid-navy);
+}
+
+:focus-visible {
+  outline: 3px solid var(--safesend-mid-navy);
+  outline-offset: 2px;
+}
+
+// The menu, the top bar and the sign-in pages are dark.
+.on-navy :focus-visible {
+  outline-color: var(--safesend-lime);
+}
+
+// Every button has a visible background. The main button is lime, all others are light navy.
+.mat-mdc-button,
+.mat-mdc-outlined-button,
+.mat-mdc-icon-button {
+  &:not(.mat-mdc-button-disabled) {
+    background-color: var(--safesend-light-navy);
+  }
+}
+
+.on-navy,
+.mat-mdc-snack-bar-container {
+  .mat-mdc-button,
+  .mat-mdc-icon-button {
+    &:not(.mat-mdc-button-disabled) {
+      background-color: var(--safesend-mid-navy);
+    }
+  }
+
+  // The white card on the dark sign-in pages.
+  main .mat-mdc-button,
+  main .mat-mdc-outlined-button,
+  main .mat-mdc-icon-button {
+    &:not(.mat-mdc-button-disabled) {
+      background-color: var(--safesend-light-navy);
+    }
+  }
+}
+
+// The heading takes the focus after a change of page, for screen readers only.
+h1:focus-visible {
+  outline: none;
+}
+
+// Otherwise the icon stands on the text line, a little too high.
+.mat-icon svg {
+  display: block;
+}
+
+.error-banner {
+  margin: 0;
+  padding: 12px 16px;
+  border-left: 4px solid var(--safesend-error);
+  background: var(--safesend-error-light);
+  color: var(--safesend-dark-navy);
+}
+
+.danger {
+  --mat-button-filled-container-color: var(--safesend-error);
+  --mat-button-filled-label-text-color: var(--safesend-white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+// Text for screen readers only. The CDK itself adds this too late for the pages before sign-in.
+@include cdk.a11y-visually-hidden();
