@@ -262,7 +262,7 @@ When a case opens, an AI model writes a short summary for the analyst: what happ
 2. **Review queue:** open cases, AI summary, approve and reject buttons with a required note.
 3. **Old versus new:** the comparison from section 10.
 
-Every screen shows a "Demo, no real money" banner and footer links to the terms of use and privacy notice. AI text is labelled as AI-written.
+Every screen shows a "Demo, no real money" banner and footer links to the terms of use and privacy notice. AI text is labelled as AI-written. The screens use Angular Material, no other component library, and the theme in `documentation/web-design.md`.
 
 ## 13. Weekend plan
 
