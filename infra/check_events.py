@@ -35,7 +35,12 @@ CASES = [
     ("NEW with a negative score", SCORED, {"data.score": -1}, False),
     ("OLD with a number", SCORED, {**OLD_REVIEW, "data.score": 50}, False),
     ("OLD that blocks", SCORED, {**OLD_REVIEW, "data.decision": "BLOCK"}, False),
+    ("OLD approval with a reason", SCORED, {**OLD_APPROVE, "data.reasons": ["NEW_RECIPIENT"]}, False),
+    ("OLD review with a NEW reason", SCORED, {**OLD_REVIEW, "data.reasons": ["NEW_RECIPIENT"]}, False),
+    ("OLD review with an extra reason", SCORED, {**OLD_REVIEW, "data.reasons": ["AMOUNT_AT_OR_OVER_LIMIT", "NEW_RECIPIENT"]}, False),
+    ("OLD review without a reason", SCORED, {**OLD_REVIEW, "data.reasons": []}, False),
     ("REVIEW without a reason", SCORED, {"data.reasons": []}, False),
+    ("reason ending in a newline", SCORED, {"data.reasons": ["NEW_RECIPIENT\n"]}, False),
 ]
 
 

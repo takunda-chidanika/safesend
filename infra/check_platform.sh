@@ -58,9 +58,10 @@ done
 
 echo "== Event schemas"
 docker run --rm --memory 256m -v "$PWD/contracts:/contracts:ro" -v "$PWD/infra/check_events.py:/check_events.py:ro" \
+  -v "$PWD/infra/check_requirements.txt:/requirements.txt:ro" \
   python:3.14.11-slim sh -c '
     pip install -q --no-cache-dir --root-user-action=ignore --disable-pip-version-check \
-      jsonschema==4.26.0 && python /check_events.py /contracts' || failed=1
+      --only-binary :all: --require-hashes -r /requirements.txt && python /check_events.py /contracts' || failed=1
 
 echo "== Ports"
 containers=$(docker compose ps -q)

@@ -29,14 +29,19 @@
           "description": "Codes of the rules that fired. Not a closed list, see README.md.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "maxLength": 50, "pattern": "^[A-Z][A-Z0-9_]*$" }
+          "items": { "type": "string", "maxLength": 50, "pattern": "^[A-Z][A-Z0-9_]*(?![\\s\\S])" }
         }
       },
       "allOf": [
         {
-          "$comment": "The old rule has no score and never blocks.",
+          "$comment": "The old rule has no score, never blocks, and has one possible reason.",
           "if": { "required": ["decidedBy"], "properties": { "decidedBy": { "const": "OLD" } } },
-          "then": { "properties": { "score": { "type": "null" }, "decision": { "enum": ["APPROVE", "REVIEW"] } } },
+          "then": {
+            "properties": { "score": { "type": "null" }, "decision": { "enum": ["APPROVE", "REVIEW"] } },
+            "if": { "properties": { "decision": { "const": "APPROVE" } } },
+            "then": { "properties": { "reasons": { "const": [] } } },
+            "else": { "properties": { "reasons": { "const": ["AMOUNT_AT_OR_OVER_LIMIT"] } } }
+          },
           "else": { "properties": { "score": { "type": "integer" } } }
         },
         {
