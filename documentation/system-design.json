@@ -1,0 +1,31 @@
+{
+  "title": "SafeSend System Design",
+  "subtitle": "Every payment is checked for fraud before money moves",
+  "width": 2000,
+  "height": 1060,
+  "nodes": [
+    {"id": "users", "icon": "users", "kind": "person", "at": [130, 470], "label": "Users", "note": "Customers, analysts"},
+    {"id": "web", "icon": "browser", "kind": "service", "at": [330, 470], "label": "Web App", "note": "Angular"},
+    {"id": "lb", "icon": "balancer", "kind": "infra", "at": [520, 470], "label": "Load Balancer", "note": "NGINX"},
+    {"id": "login", "kind": "infra", "at": [520, 800], "label": "Login", "note": "Keycloak", "items": [{"icon": "shield"}, {"icon": "database"}]},
+    {"id": "gateway", "kind": "service", "at": [755, 470], "label": "API Gateways", "note": "Spring Cloud", "items": [{"icon": "server", "count": 2}]},
+    {"id": "wallet", "kind": "service", "at": [1090, 310], "label": "Wallet Service", "note": "Java, Spring Boot", "linked": true, "items": [{"icon": "server", "count": 2}, {"icon": "database", "label": "Wallet data"}]},
+    {"id": "cases", "kind": "service", "at": [1090, 660], "label": "Case Service", "note": "Java, Spring Boot", "linked": true, "items": [{"icon": "server"}, {"icon": "database", "label": "Case data"}]},
+    {"id": "kafka", "kind": "queue", "at": [1435, 485], "label": "Message Queue", "note": "Kafka", "queues": ["Payments\nto check", "Fraud\ndecisions", "Analyst\ndecisions"]},
+    {"id": "fraud", "kind": "service", "at": [1795, 440], "label": "Fraud Service", "note": "Python, FastAPI", "linked": true, "items": [{"icon": "server"}, {"icon": "database", "label": "Fraud data"}]},
+    {"id": "ai", "icon": "ai", "kind": "external", "at": [1870, 760], "label": "AI Provider", "note": "Writes summaries"}
+  ],
+  "arrows": [
+    {"from": "users", "to": "web"},
+    {"from": "web", "to": "lb"},
+    {"from": "lb", "to": "gateway", "split": true},
+    {"from": "lb", "to": "login"},
+    {"from": "gateway", "to": "wallet", "shift": [-40, 0]},
+    {"from": "gateway", "to": "cases", "shift": [40, 0]},
+    {"from": "wallet", "to": "kafka", "kind": "event", "both": true},
+    {"from": "cases", "to": "kafka", "kind": "event", "both": true},
+    {"from": "kafka", "to": "fraud", "kind": "event", "both": true},
+    {"from": "cases", "to": "fraud", "sides": "bottom-bottom", "shift": [0, -60], "drop": 90, "label": "Asks for an AI case summary"},
+    {"from": "fraud", "to": "ai"}
+  ]
+}
