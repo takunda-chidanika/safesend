@@ -1,0 +1,26 @@
+{
+  "title": "The Agent Harness",
+  "subtitle": "The model is one part. What surrounds it makes the work safe",
+  "width": 1960, "height": 1060,
+  "legend": {"service": "AI agents", "infra": "Harness", "person": "You", "external": "Not built yet", "request": "Next step", "event": "Feedback"},
+  "nodes": [
+    {"id": "guides", "kind": "infra", "at": [330, 390], "label": "Guides", "note": "Before an agent acts", "items": [{"icon": "document", "label": "Rules"}, {"icon": "book", "label": "Brief"}, {"icon": "gear", "label": "Skills"}]},
+    {"id": "agents", "at": [890, 390], "label": "Agents", "note": "Do the work", "items": [{"icon": "ai", "label": "Main"}, {"icon": "robot", "label": "Coders"}, {"icon": "globe", "label": "Helpers"}]},
+    {"id": "checks", "kind": "infra", "at": [1520, 390], "label": "Checks", "note": "After an agent acts", "items": [{"icon": "check", "label": "Tests"}, {"icon": "chart", "label": "Risk check"}, {"icon": "search", "label": "Reviewers"}, {"icon": "gear", "label": "CI"}]},
+    {"id": "limits", "kind": "infra", "at": [890, 770], "label": "Limits", "note": "What an agent cannot do", "items": [{"icon": "shield", "label": "Guard hook"}, {"icon": "lock", "label": "Few tools"}]},
+    {"id": "gate", "icon": "lock", "kind": "infra", "at": [1580, 730], "label": "Merge Gate", "note": "Low risk merges"},
+    {"id": "you", "icon": "user", "kind": "person", "at": [1820, 730], "label": "You", "note": "Approve high risk"},
+    {"id": "tests", "icon": "check", "kind": "infra", "at": [1320, 730], "label": "Reviewer Tests", "note": "Planted mistakes"},
+    {"id": "next", "kind": "external", "at": [330, 770], "label": "Still To Add", "note": "To improve the agents", "items": [{"icon": "chart", "label": "Coder tests"}, {"icon": "clock", "label": "Run history"}]}
+  ],
+  "arrows": [
+    {"from": "guides", "to": "agents"},
+    {"from": "agents", "to": "checks"},
+    {"from": "checks", "to": "agents", "kind": "event", "sides": "top-top", "shift": [0, 0], "drop": 44, "label": "Fix it and try again"},
+    {"from": "limits", "to": "agents"},
+    {"from": "tests", "to": "checks"},
+    {"from": "checks", "to": "gate"},
+    {"from": "gate", "to": "you"},
+    {"from": "next", "to": "guides", "label": "Better rules"}
+  ]
+}
