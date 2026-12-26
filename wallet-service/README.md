@@ -1,8 +1,10 @@
 # Wallet service
 
-Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. Moving the money comes with the fraud decision, in a later change.
+Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. When the fraud decision arrives, it moves or releases the money.
 
 > **No login yet.** Anyone on the Docker network can call this service, for any account. That is why it publishes no port. Do not publish one before the token and ownership checks exist.
+>
+> **Kafka has no login either.** Any container on the Docker network could publish a decision. The audit actor `fraud-service` is therefore assumed, not verified.
 
 ## API
 
@@ -29,13 +31,30 @@ echo "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddres
 
 "Try it out" sends real requests to the demo wallet.
 
+## Fraud decisions
+
+The wallet reads `transfer.scored` from Kafka. The event is described in `contracts/`.
+
+| Decision | Money | Status |
+|---|---|---|
+| `APPROVE` | Moves to the recipient, with one debit and one credit in the ledger | `COMPLETED` |
+| `BLOCK` | The reservation is released | `REJECTED` |
+| `REVIEW` | Stays reserved | `IN_REVIEW` |
+
+- A repeated event changes nothing. An event ID that was already used for another payment is an error while the payment is still `PENDING`. Another decision for a payment that is no longer `PENDING` changes nothing either.
+- An event that cannot be applied is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
+- While Kafka is down the wallet starts and accepts payments. It settles them when Kafka is back.
+
+The reasons are in `documentation/adr/0004-apply-each-decision-once.md`.
+
 ## Audit log
 
-Every payment request adds one row to `audit_log`: accepted, replayed or refused, with IDs and codes only.
+Every payment request adds one row to `audit_log`: accepted, replayed or refused, with IDs and codes only. So does every fraud decision: completed, rejected, in review, replayed or ignored.
 
 - An accepted payment and its row are saved together, so neither exists without the other.
 - A refused payment changes nothing, and its row is saved on its own. If that fails, the answer is `500` and not the refusal, so no refusal goes missing unnoticed.
-- The actor is `UNAUTHENTICATED` until there is a login.
+- The actor of a request is `UNAUTHENTICATED` until there is a login. The actor of a decision is `fraud-service`.
+- A decision and its row are saved together. One that is still being retried is only in the technical log, because nothing has been done yet.
 - Not in it: malformed input, which goes to the technical log, and reads, because the screen polls them.
 - Triggers refuse changes to `audit_log` and `ledger_entries`. They stop mistakes, not an attacker with the wallet's password: `wallet_user` owns the tables, so it could remove the triggers.
 

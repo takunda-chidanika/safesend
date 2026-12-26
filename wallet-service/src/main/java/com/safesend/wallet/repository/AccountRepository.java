@@ -29,7 +29,8 @@ public class AccountRepository {
         return rows.lockById(id).map(AccountEntity::toDomain);
     }
 
-    public void saveReserved(Account account) {
-        rows.findById(account.id()).orElseThrow().setReserved(account.reserved());
+    /** Saves the balance and the reservation. Only for an account that this transaction has locked. */
+    public void save(Account account) {
+        rows.findById(account.id()).orElseThrow().setMoney(account.balance(), account.reserved());
     }
 }

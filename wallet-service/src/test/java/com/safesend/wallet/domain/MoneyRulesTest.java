@@ -3,10 +3,13 @@ package com.safesend.wallet.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import com.safesend.wallet.enums.RefusalReason;
+import com.safesend.wallet.enums.TransferStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +41,56 @@ class MoneyRulesTest {
         assertThatExceptionOfType(TransferRefused.class)
                 .isThrownBy(() -> account("100.00", "30.00").reserve(money("70.01")))
                 .satisfies(refused -> assertThat(refused.reason()).isEqualTo(RefusalReason.INSUFFICIENT_FUNDS));
+    }
+
+    @Test
+    void payingTakesTheMoneyFromBalanceAndReservation() {
+        Account account = account("100.00", "30.00").pay(money("10.00"));
+
+        assertThat(account.balance()).isEqualTo(money("90.00"));
+        assertThat(account.reserved()).isEqualTo(money("20.00"));
+    }
+
+    @Test
+    void releasingMakesTheMoneyAvailableAgain() {
+        Account account = account("100.00", "30.00").release(money("30.00"));
+
+        assertThat(account.balance()).isEqualTo(money("100.00"));
+        assertThat(account.available()).isEqualTo(money("100.00"));
+    }
+
+    @Test
+    void receivingAddsToTheBalanceOnly() {
+        Account account = account("100.00", "30.00").receive(money("0.01"));
+
+        assertThat(account.balance()).isEqualTo(money("100.01"));
+        assertThat(account.reserved()).isEqualTo(money("30.00"));
+    }
+
+    @Test
+    void onlyReservedMoneyCanBePaidOrReleased() {
+        assertThatIllegalArgumentException().isThrownBy(() -> account("100.00", "30.00").pay(money("30.01")));
+        assertThatIllegalArgumentException().isThrownBy(() -> account("100.00", "30.00").release(money("30.01")));
+    }
+
+    @Test
+    void aBalanceCannotGrowPastItsLimit() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> account("9999999999999.99", "0.00").receive(money("0.01")));
+    }
+
+    @Test
+    void onlyAPendingTransferCanBeDecided() {
+        Transfer pending = Transfer.request(UUID.randomUUID(), UUID.randomUUID(), money("1.00"), "key", Instant.now());
+        List<Transfer> decided = List.of(pending.complete(), pending.reject(), pending.holdForReview());
+
+        assertThat(decided).extracting(Transfer::status)
+                .containsExactly(TransferStatus.COMPLETED, TransferStatus.REJECTED, TransferStatus.IN_REVIEW);
+        assertThat(decided).allSatisfy(transfer -> {
+            assertThatIllegalStateException().isThrownBy(transfer::complete);
+            assertThatIllegalStateException().isThrownBy(transfer::reject);
+            assertThatIllegalStateException().isThrownBy(transfer::holdForReview);
+        });
     }
 
     @Test

@@ -22,4 +22,27 @@ public record Transfer(UUID id, UUID senderAccountId, UUID recipientAccountId, M
         return new Transfer(UUID.randomUUID(), senderAccountId, recipientAccountId, amount, TransferStatus.PENDING,
                 idempotencyKey, now);
     }
+
+    public boolean isPending() {
+        return status == TransferStatus.PENDING;
+    }
+
+    public Transfer complete() {
+        return decided(TransferStatus.COMPLETED);
+    }
+
+    public Transfer reject() {
+        return decided(TransferStatus.REJECTED);
+    }
+
+    public Transfer holdForReview() {
+        return decided(TransferStatus.IN_REVIEW);
+    }
+
+    private Transfer decided(TransferStatus next) {
+        if (!isPending()) {
+            throw new IllegalStateException("Fraud decides only about a pending transfer");
+        }
+        return new Transfer(id, senderAccountId, recipientAccountId, amount, next, idempotencyKey, createdAt);
+    }
 }

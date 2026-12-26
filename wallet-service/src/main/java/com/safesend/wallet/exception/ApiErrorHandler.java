@@ -4,6 +4,7 @@ import com.safesend.wallet.domain.TransferRefused;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -47,6 +48,14 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
         error.getBody().setProperty("errors", error.getParameterValidationResults().stream()
                 .flatMap(ApiErrorHandler::describe).sorted().toList());
         return super.handleHandlerMethodValidationException(error, headers, status, request);
+    }
+
+    /** Every typed value in an address is an ID. Spring's own message repeats it, and it may be an account number. */
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException error, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "The ID in the address must be a UUID");
+        return handleExceptionInternal(error, problem, headers, status, request);
     }
 
     @Override

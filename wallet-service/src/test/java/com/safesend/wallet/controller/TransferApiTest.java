@@ -267,6 +267,20 @@ class TransferApiTest extends WalletTest {
     }
 
     @Test
+    void aWrongIdInTheAddressIsNotRepeated(CapturedOutput output) {
+        String number = openAccount("100.00").number();
+
+        for (String path : List.of("/api/accounts/", "/api/transfers/")) {
+            HttpResponse<String> response = get(path + number);
+
+            assertProblem(response, 400);
+            assertThat(json(response).get("detail").asString()).isEqualTo("The ID in the address must be a UUID");
+            assertThat(response.body()).doesNotContain(number);
+        }
+        assertThat(output.getAll()).doesNotContain(number);
+    }
+
+    @Test
     void servesVersionOneAndRefusesUnknownVersions() {
         TestAccount sender = openAccount("10.00");
         String body = body(sender.id(), openAccount("0.00").number(), "1.00");

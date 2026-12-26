@@ -87,7 +87,7 @@ class TransferServiceImpl implements TransferService {
     }
 
     private Result accept(Account sender, Transfer transfer, UUID correlationId) {
-        accounts.saveReserved(sender.reserve(transfer.amount()));
+        accounts.save(sender.reserve(transfer.amount()));
         transfers.add(transfer);
         outbox.addTransferRequested(transfer, correlationId);
         return record(transfer, AuditOutcome.ACCEPTED, correlationId);

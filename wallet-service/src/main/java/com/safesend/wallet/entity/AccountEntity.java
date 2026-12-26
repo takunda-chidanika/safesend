@@ -20,10 +20,7 @@ public class AccountEntity {
     @Column(updatable = false)
     private String accountNumber;
 
-    // Accepting a payment only reserves. An accidental change to the balance would not be written.
-    @Column(updatable = false)
     private BigDecimal balance;
-
     private BigDecimal reserved;
 
     protected AccountEntity() { }
@@ -32,7 +29,8 @@ public class AccountEntity {
         return new Account(id, new AccountNumber(accountNumber), new Money(balance), new Money(reserved));
     }
 
-    public void setReserved(Money reserved) {
+    public void setMoney(Money balance, Money reserved) {
+        this.balance = balance.amount();
         this.reserved = reserved.amount();
     }
 }
