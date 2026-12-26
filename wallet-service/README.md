@@ -41,7 +41,7 @@ The wallet reads `transfer.scored` from Kafka. The event is described in `contra
 | `BLOCK` | The reservation is released | `REJECTED` |
 | `REVIEW` | Stays reserved | `IN_REVIEW` |
 
-- A repeated event changes nothing. An event ID that was already used for another payment is an error, not a repeat. Another decision for a payment that is no longer `PENDING` changes nothing either.
+- A repeated event changes nothing. An event ID that was already used for another payment is an error while the payment is still `PENDING`. Another decision for a payment that is no longer `PENDING` changes nothing either.
 - An event that cannot be applied is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
 - While Kafka is down the wallet starts and accepts payments. It settles them when Kafka is back.
 
