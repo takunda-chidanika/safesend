@@ -15,6 +15,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -22,10 +23,15 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
@@ -45,12 +51,22 @@ public abstract class WalletTest {
     protected static final String TOPIC = "transfer.requested";
     protected static final String SCORED = "transfer.scored";
     protected static final int PARTITIONS = 6;
+    protected static final String ISSUER_PROPERTY = "spring.security.oauth2.resourceserver.jwt.issuer-uri";
+    protected static final String KEYS_PROPERTY = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri";
 
     @ServiceConnection
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7-alpine3.25");
 
     @ServiceConnection
     protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
+
+    protected static final TestKeycloak KEYCLOAK = new TestKeycloak();
+
+    @DynamicPropertySource
+    static void login(DynamicPropertyRegistry properties) {
+        properties.add(ISSUER_PROPERTY, () -> TestKeycloak.ISSUER);
+        properties.add(KEYS_PROPERTY, KEYCLOAK::keysUrl);
+    }
 
     static {
         POSTGRES.start();
@@ -71,15 +87,23 @@ public abstract class WalletTest {
     @Autowired
     protected JdbcClient db;
 
-    protected record TestAccount(UUID id, String number) { }
+    /** The customer who is logged in, a new one for each test. */
+    protected final UUID customer = UUID.randomUUID();
 
+    protected record TestAccount(UUID id, UUID owner, String number) { }
+
+    /** Opens an account for the customer who is logged in. */
     protected TestAccount openAccount(String balance) {
-        var account = new TestAccount(UUID.randomUUID(),
+        return openAccount(customer, balance);
+    }
+
+    protected TestAccount openAccount(UUID owner, String balance) {
+        var account = new TestAccount(UUID.randomUUID(), owner,
                 String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 10_000_000_000L)));
         db.sql("""
                 INSERT INTO accounts (id, owner_id, account_number, opening_balance, balance)
                 VALUES (?, ?, ?, ?::numeric, ?::numeric)""")
-                .params(account.id(), UUID.randomUUID(), account.number(), balance, balance).update();
+                .params(account.id(), account.owner(), account.number(), balance, balance).update();
         return account;
     }
 
@@ -89,17 +113,51 @@ public abstract class WalletTest {
                 .formatted(sender, recipientNumber, amount);
     }
 
+    /** Paid by the owner of the sending account. */
     protected HttpResponse<String> pay(TestAccount sender, TestAccount recipient, String amount, String key) {
-        return post(body(sender.id(), recipient.number(), amount), key);
+        return post(body(sender.id(), recipient.number(), amount), key, customerToken(sender.owner()));
     }
 
     protected HttpResponse<String> post(String body, String key) {
-        return send(HttpRequest.newBuilder(uri("/api/transfers")).header("Content-Type", "application/json")
+        return post(body, key, customerToken(customer));
+    }
+
+    protected HttpResponse<String> post(String body, String key, String token) {
+        return send(as(token, uri("/api/transfers")).header("Content-Type", "application/json")
                 .header("Idempotency-Key", key).POST(HttpRequest.BodyPublishers.ofString(body)).build());
     }
 
     protected HttpResponse<String> get(String path) {
+        return get(path, customerToken(customer));
+    }
+
+    protected HttpResponse<String> get(String path, String token) {
+        return send(as(token, uri(path)).build());
+    }
+
+    protected HttpResponse<String> getWithoutToken(String path) {
         return send(HttpRequest.newBuilder(uri(path)).build());
+    }
+
+    protected static HttpRequest.Builder as(String token, URI uri) {
+        return HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + token);
+    }
+
+    protected static String customerToken(UUID customer) {
+        return KEYCLOAK.token(customer, "customer");
+    }
+
+    /** Another wallet on the same database. */
+    protected static ConfigurableApplicationContext startWallet(String... properties) {
+        return new SpringApplicationBuilder(WalletApplication.class).run(Stream.concat(Stream.of(
+                "--server.port=0", "--wallet.relay.delay=1d", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                "--spring.datasource.username=" + POSTGRES.getUsername(),
+                "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties)).toArray(String[]::new));
+    }
+
+    protected static URI uri(ConfigurableApplicationContext wallet, String path) {
+        return URI.create("http://localhost:"
+                + ((ServletWebServerApplicationContext) wallet).getWebServer().getPort() + path);
     }
 
     protected URI uri(String path) {

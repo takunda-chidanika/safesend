@@ -6,10 +6,11 @@ This is the planned list. Licences can change between versions, so confirm each 
 |---|---|---|
 | OpenJDK runtime, Eclipse Temurin builds (Java 17, 21 and 25) | GPL 2.0 with Classpath Exception | No |
 | Spring Boot, Spring Cloud Gateway | Apache 2.0 | No |
+| Spring Security, with Nimbus JOSE + JWT, which contains Gson (wallet service) | Apache 2.0 | Yes, 7.2.1 and 10.9.1 |
 | Hibernate ORM | Apache 2.0 or LGPL 2.1, depending on version | No |
 | Flyway Community | Apache 2.0 | No |
 | Apache Kafka | Apache 2.0 | No |
-| Keycloak | Apache 2.0 | No |
+| Keycloak | Apache 2.0 | Yes, 26.8.4 |
 | PostgreSQL | PostgreSQL Licence | No |
 | NGINX | BSD 2-Clause | No |
 | Angular | MIT | No |

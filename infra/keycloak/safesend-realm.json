@@ -1,0 +1,128 @@
+{
+  "realm": "safesend",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 300,
+  "quickLoginCheckMilliSeconds": 0,
+  "roles": {
+    "realm": [
+      { "name": "customer", "description": "Sends money and sees only their own account" },
+      { "name": "analyst", "description": "Reviews payments that were held" },
+      { "name": "internal", "description": "For calls between services. No person has it" }
+    ]
+  },
+  "users": [
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "username": "customer1",
+      "enabled": true,
+      "email": "customer1@example.com",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "One",
+      "credentials": [{ "type": "password", "value": "${DEMO_CUSTOMER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["customer"]
+    },
+    {
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "username": "customer2",
+      "enabled": true,
+      "email": "customer2@example.com",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "Two",
+      "credentials": [{ "type": "password", "value": "${DEMO_CUSTOMER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["customer"]
+    },
+    {
+      "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "username": "analyst1",
+      "enabled": true,
+      "email": "analyst1@example.com",
+      "emailVerified": true,
+      "firstName": "Analyst",
+      "lastName": "One",
+      "credentials": [{ "type": "password", "value": "${DEMO_ANALYST_PASSWORD}", "temporary": false }],
+      "realmRoles": ["analyst"]
+    }
+  ],
+  "scopeMappings": [
+    { "client": "safesend-web", "roles": ["customer", "analyst"] },
+    { "client": "safesend-test", "roles": ["customer", "analyst"] }
+  ],
+  "clients": [
+    {
+      "clientId": "safesend-web",
+      "description": "The Angular application",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8080/"],
+      "webOrigins": [],
+      "fullScopeAllowed": false,
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "defaultClientScopes": ["basic", "roles"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "safesend-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "safesend-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "safesend-test",
+      "description": "LOCAL AND CI ONLY. Password login for the smoke test. Never use it in a real deployment",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "fullScopeAllowed": false,
+      "attributes": { "use.refresh.tokens": "false" },
+      "defaultClientScopes": ["basic", "roles"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "safesend-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "safesend-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "admin-cli",
+      "description": "Keycloak creates this client with a password login. It is listed here to switch that off",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false
+    }
+  ]
+}
