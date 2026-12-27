@@ -22,6 +22,6 @@
 
 **Cost:** one bad event holds back the later ones in its partition, about a sixth of the senders. Each partition has its own thread, so the others continue. The log names the topic, partition and offset, never the content.
 
-**The limit:** Kafka deletes events after 7 days. A bad event that nobody repairs by then is lost, and so are the decisions waiting behind it that have also expired. Their payments stay `PENDING`. Somebody must act on the error log before that, until the wallet sets bad events aside (ADR 0010) and old payments are sent again, both in milestone 2.
+**The limit:** Kafka deletes events after 7 days. A bad event that nobody repairs by then is lost, and so are the decisions waiting behind it that have also expired. Their payments stay `PENDING`. Since ADR 0010 the wallet sets a bad event aside instead, for 30 days. For an outage of more than 7 days the limit stays, until old payments are sent again later in milestone 2.
 
 **Rejected:** remembering handled events only in Kafka's offsets, which move separately from the money. Kafka transactions, which do not cover PostgreSQL. Skipping bad events after a log line, which nobody may read.
