@@ -111,14 +111,16 @@ services:
       - kafka-data:/var/lib/kafka/data
       - ./infra/kafka/create-topics.sh:/create-topics.sh:ro
     healthcheck:
-      # Healthy means that the broker answers and all three topics exist.
+      # Healthy means that the broker answers and all six topics exist. create-topics.sh explains the Java options.
       test: >-
-        test "$$(KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
-        | grep -cxE 'transfer[.]requested|transfer[.]scored|case[.]resolved')" = 3
+        test "$$(KAFKA_HEAP_OPTS=-Xmx64m KAFKA_JMX_OPTS=' '
+        KAFKA_JVM_PERFORMANCE_OPTS='-XX:TieredStopAtLevel=1 -XX:SharedArchiveFile=/opt/kafka/kafka.jsa'
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+        | grep -cxE 'transfer[.]requested|transfer[.]scored|case[.]resolved|(wallet|cases|fraud)[.]dead-letter')" = 6
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 180s
       start_interval: 3s
     mem_limit: 1g
     stop_grace_period: 30s

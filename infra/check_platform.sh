@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Proves that the databases are separate, the topics exist, the event schemas work, the load balancer never
-# sends a POST twice, and only its port is published. If Keycloak was started, also that the realm allows only
-# the intended ways to log in. If the gateways were started, also that the networks keep the parts separate.
-# If the load balancer was started, also that it runs with the current nginx.conf.
+# sends a POST twice, only its port is published, and events that were set aside are sent back unchanged. If
+# Keycloak was started, also that the realm allows only the intended ways to log in. If the gateways were started,
+# also that the networks keep the parts separate. If the load balancer was started, also that it runs with the
+# current nginx.conf.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
-# access to PyPI for the schema check. Changes nothing, so it is safe to run twice.
+# access for images and PyPI. Changes nothing, so it is safe to run twice.
 # Takes about four minutes, most of it for the load balancer test, which waits for time limits.
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 set -uo pipefail
@@ -51,14 +52,26 @@ CHECK
 echo "== Topics"
 topics=$(docker compose exec -T -e KAFKA_HEAP_OPTS=-Xmx128m kafka \
   /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe)
-for topic in transfer.requested transfer.scored case.resolved; do
-  line=$(grep -P "^Topic: \Q$topic\E\s.*PartitionCount: 6\s" <<< "$topics")
-  if [[ "$line" == *"retention.ms=604800000"* ]]; then
-    echo "ok   $topic has 6 partitions and keeps events for 7 days"
+while read -r topic partitions days bytes; do
+  line=$(grep -P "^Topic: \Q$topic\E\s.*PartitionCount: $partitions\s" <<< "$topics")
+  # With a comma on both sides, so that only the whole number matches.
+  settings=",${line##*Configs: },"
+  # A topic from before this setting was named here has Kafka's default, and then --describe does not show it.
+  [[ "$settings" == *",max.message.bytes="* ]] || settings+="max.message.bytes=1048588,"
+  if [[ "$settings" == *",retention.ms=$((days * 86400000)),"* && "$settings" == *",segment.ms=86400000,"* \
+    && "$settings" == *",max.message.bytes=$bytes,"* ]]; then
+    echo "ok   $topic: partitions $partitions, keeps events for $days days, each up to $bytes bytes"
   else
     echo "FAIL $topic is missing or has the wrong settings"; failed=1
   fi
-done
+done <<'TOPICS'
+transfer.requested 6 7 1048588
+transfer.scored 6 7 1048588
+case.resolved 6 7 1048588
+wallet.dead-letter 1 30 2097152
+cases.dead-letter 1 30 2097152
+fraud.dead-letter 1 30 2097152
+TOPICS
 
 echo "== Event schemas"
 docker run --rm --memory 256m -v "$PWD/contracts:/contracts:ro" -v "$PWD/infra/check_events.py:/check_events.py:ro" \
@@ -149,6 +162,10 @@ docker compose --profile '*' config --format json 2> /dev/null \
 echo "== Load balancer"
 # Runs in its own Compose project next to this one, also in CI, where no gateway is started.
 env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash load-balancer/test.sh || failed=1
+
+echo "== Events that were set aside"
+# Also in its own Compose project. Builds the image of the fraud service if it is not in Docker's cache.
+env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash infra/kafka/test-dead-letters.sh || failed=1
 
 echo "== Networks"
 network_skipped=''
