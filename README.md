@@ -81,6 +81,7 @@ One published port, `http://localhost:8080`, for your own computer only:
 |---|---|
 | `/api/transfers`, `/api/transfers/{id}`, `/api/accounts` and `/api/accounts/{id}` | Payments. Every call needs a customer's token |
 | `/api/cases?status=OPEN`, `/api/cases/{id}` and `/api/cases/{id}/resolve` | Held payments. Every call needs an analyst's token |
+| `/api/fraud/comparison` | Old versus new fraud rules. It needs an analyst's token |
 | `/auth/realms/safesend/...` and `/auth/resources/` | Login, only the addresses it needs |
 
 Everything else on this port answers `404`. The Keycloak admin console is closed there on purpose, see `infra/keycloak/README.md`. On Linux, a program on your own computer can still open the containers directly, past the load balancer. ADR 0007 explains this limit. Use `localhost` and not `127.0.0.1`, which is refused.

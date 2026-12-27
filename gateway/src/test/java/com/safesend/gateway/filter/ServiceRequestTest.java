@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** What of a request reaches the wallet or the case service. */
+/** What of a request reaches the wallet, the case service or the fraud service. */
 class ServiceRequestTest extends GatewayTest {
 
     private static final int LIMIT = 16 * 1024;
@@ -101,6 +101,38 @@ class ServiceRequestTest extends GatewayTest {
         assertThat(received.all("API-Version")).containsExactly("1");
         assertThat("http://" + received.all("Host").getFirst()).isEqualTo(CASE_SERVICE.url());
         assertThat(received.text()).isEqualTo(DECISION);
+    }
+
+    /** The comparison has no parameters and no body, so nothing but the token, version and format goes further. */
+    @Test
+    void theComparisonArrivesWithoutAQueryABodyOrAnythingElseFromTheCaller() {
+        Answer answer = send(request("GET " + COMPARISON + "?status=OPEN&limit=1&access_token=secret&x=%20", login(token),
+                "Accept: application/json", "API-Version: 1", "Content-Type: application/json", "Idempotency-Key: key",
+                "X-Forwarded-For: 1.2.3.4", "X-User-Id: admin", "Cookie: session=1", "Content-Length: 7") + "{\"a\":1}");
+
+        assertThat(answer.status()).isEqualTo(202);
+        assertOnlyTheComparison();
+    }
+
+    @Test
+    void aBodyInPiecesIsLeftOutOfTheComparisonToo() {
+        send(request("GET " + COMPARISON, login(token), "Accept: application/json", "API-Version: 1",
+                "Transfer-Encoding: chunked") + "7\r\n{\"a\":1}\r\n0\r\n\r\n");
+
+        assertOnlyTheComparison();
+    }
+
+    private void assertOnlyTheComparison() {
+        Received received = onlyRequest(FRAUD);
+        assertThat(received.requestLine()).isEqualTo("GET /api/fraud/comparison HTTP/1.1");
+        assertThat(received.headers()).extracting(header -> header.split(":")[0].toLowerCase())
+                .contains("host", "user-agent", "authorization", "accept", "api-version")
+                .isSubsetOf("host", "user-agent", "authorization", "accept", "api-version", "content-length");
+        assertThat(received.all("Authorization")).containsExactly("Bearer " + token);
+        assertThat(received.all("Accept")).containsExactly("application/json");
+        assertThat(received.all("API-Version")).containsExactly("1");
+        assertThat("http://" + received.all("Host").getFirst()).isEqualTo(FRAUD.url());
+        assertThat(received.text()).isEmpty();
     }
 
     @ParameterizedTest

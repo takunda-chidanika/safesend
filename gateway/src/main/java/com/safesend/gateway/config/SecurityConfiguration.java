@@ -54,8 +54,8 @@ class SecurityConfiguration {
     private static final long WAIT_FOR_OTHER_REQUEST_MILLIS = 4_000;
 
     /**
-     * Checks no roles. The wallet and the case service refuse a wrong role and write that to their audit logs. If the
-     * gateway refused it first, they would never see the attempt, and the entry would be missing.
+     * Checks no roles. The services refuse a wrong role and write that to their audit logs. If the gateway refused it
+     * first, they would never see the attempt, and the entry would be missing.
      */
     @Bean
     SecurityFilterChain closedByDefault(HttpSecurity http, JwtDecoder decoder, AuthenticationEntryPoint notLoggedIn,
@@ -70,6 +70,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.ACCOUNTS, GatewayRoutes.ACCOUNT).authenticated()
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.CASES, GatewayRoutes.CASE).authenticated()
                         .requestMatchers(HttpMethod.POST, GatewayRoutes.RESOLVE).authenticated()
+                        .requestMatchers(HttpMethod.GET, GatewayRoutes.COMPARISON).authenticated()
                         .anyRequest().denyAll())
                 .addFilter(tokenFilter(decoder, notLoggedIn))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(notLoggedIn).accessDeniedHandler(closed))
