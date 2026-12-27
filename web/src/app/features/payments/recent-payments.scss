@@ -1,0 +1,35 @@
+// The hidden announcement is placed relative to this, and not far down the page.
+:host {
+  display: block;
+  position: relative;
+}
+
+.loaded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--safesend-line);
+}
+
+strong,
+time {
+  text-align: right;
+}
+
+time {
+  color: var(--safesend-muted);
+}

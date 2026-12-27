@@ -1,0 +1,42 @@
+<h2>Recent payments</h2>
+<div class="loaded">
+  <span>Last loaded at {{ loadedAt() | date: 'mediumTime' }}</span>
+  <!-- Always there, because screen readers only announce a change inside it. -->
+  <span role="status">
+    @if (stopped()) {
+      Updates have stopped. Press "Refresh" for the newest list.
+    }
+  </span>
+  <button matButton type="button" (click)="refresh.emit()">Refresh</button>
+</div>
+
+@if (transfers().length) {
+  <ul>
+    @for (transfer of transfers(); track keyOf(transfer)) {
+      <li>
+        <span>
+          {{ transfer.direction === 'SENT' ? 'Sent to' : 'Received from' }} account ending in
+          {{ transfer.otherAccountNumber.slice(-4) }}
+        </span>
+        <strong>{{ transfer.amount | amount: transfer.currency }}</strong>
+        <span>{{ words[transfer.status] }}</span>
+        <time [attr.datetime]="transfer.occurredAt">{{ transfer.occurredAt | date: 'medium' }}</time>
+      </li>
+    }
+  </ul>
+  @if (hasMore()) {
+    <p>There are more. Only the newest {{ transfers().length }} are shown.</p>
+  }
+} @else {
+  <p>No payments yet.</p>
+}
+
+<div class="cdk-visually-hidden" role="status">
+  @for (transfer of news(); track transfer) {
+    <p>
+      {{ transfer.amount | amount: transfer.currency }}
+      {{ transfer.direction === 'SENT' ? 'to' : 'from' }} the account ending in
+      {{ transfer.otherAccountNumber.slice(-4) }}: {{ words[transfer.status] }}.
+    </p>
+  }
+</div>

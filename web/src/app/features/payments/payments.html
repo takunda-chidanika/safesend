@@ -1,0 +1,64 @@
+<h1 #title tabindex="-1">Payments</h1>
+
+@if (updates.data(); as data) {
+  <!-- "Try again" goes away when it works, so the focus moves to the heading. -->
+  @if (problem()) {
+    <app-problem-box
+      message="The last update did not work. Balances and payments may be out of date."
+      canRetry
+      retryLabel="Load the list again"
+      (retry)="updates.update(); title.focus()"
+    />
+  }
+
+  <section>
+    <h2>{{ data.accounts.length > 1 ? 'Your accounts' : 'Your account' }}</h2>
+    @for (account of data.accounts; track account.id) {
+      <div class="account">
+        <h3>Account ending in {{ account.accountNumber.slice(-4) }}</h3>
+        <dl>
+          <div>
+            <dt>Available</dt>
+            <dd>
+              <strong>{{ account.available | amount: account.currency }}</strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Reserved for open payments</dt>
+            <dd>{{ account.reserved | amount: account.currency }}</dd>
+          </div>
+          <div>
+            <dt>Balance</dt>
+            <dd>{{ account.balance | amount: account.currency }}</dd>
+          </div>
+        </dl>
+      </div>
+    } @empty {
+      <p>You have no account yet.</p>
+    }
+  </section>
+
+  <section>
+    <app-send-money #form [accounts]="data.accounts" (sent)="updates.watch()" (needsList)="updates.update()" />
+  </section>
+
+  <section>
+    <app-recent-payments
+      [transfers]="data.transfers"
+      [hasMore]="data.hasMore"
+      [loadedAt]="updates.loadedAt()"
+      [stopped]="updates.stopped()"
+      [sending]="form.sending()"
+      [announced]="form.announced()"
+      (refresh)="updates.update()"
+    />
+  </section>
+} @else if (problem()) {
+  <app-problem-box
+    [message]="problem()"
+    canRetry
+    (retry)="updates.update(); title.focus()"
+  />
+} @else {
+  <app-loading label="Loading your accounts and payments..." />
+}
