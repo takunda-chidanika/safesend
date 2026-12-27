@@ -11,6 +11,7 @@ NETWORKS = {
     "gateway-1": {"front", "services"},
     "gateway-2": {"front", "services"},
     "wallet": {"services", "data"},
+    "cases": {"services", "data"},
     "keycloak": {"front", "data"},
     "fraud": {"data"},
     "postgres": {"data"},

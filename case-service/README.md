@@ -2,9 +2,7 @@
 
 Shows analysts the payments that wait for a person. When fraud answers `REVIEW`, this service opens one case for that payment. Analysts can list the open cases, read one, and approve or reject the payment. The wallet then moves or releases the money.
 
-> **Not in Docker Compose yet, and the gateway does not pass its calls on yet.** Until then the money of a held payment stays reserved.
->
-> **Publish no port for this service.** There is no HTTPS, and health and the API documentation are open to anyone who can reach it.
+> **Publish no port for this service.** There is no HTTPS, and health and the API documentation are open to anyone who can reach it. Analysts come in through the load balancer and a gateway, which open only the three calls below. The main `README.md` shows them with `curl`.
 >
 > **Kafka has no login.** Any container on the `data` network could publish a decision, of fraud or of an analyst. The audit actor `fraud-service` is therefore assumed, not verified.
 
@@ -59,7 +57,7 @@ The case, the note, the audit entry and the event `case.resolved` are saved in o
 - **Two events of one sender can leave in the other order.** The wallet prevents that for its own events with the lock on the sender's account, which does not exist here. It does no harm: each payment has one case and each case one event, so two events are always about two different payments.
 - The event names the analyst's user ID, because the wallet's audit log needs it. It never says that a note exists.
 
-The reasons are in `documentation/adr/0003-outbox.md`.
+The reasons are in `documentation/adr/0003-outbox.md` and `documentation/adr/0009-a-person-decides-held-payments.md`.
 
 ## Login
 
@@ -95,6 +93,23 @@ The service reads `transfer.scored` from Kafka, in its own consumer group. So it
 - While Kafka is down the service starts and shows the cases that it has.
 
 The reasons are the same as in `documentation/adr/0004-apply-each-decision-once.md`.
+
+## Find held payments without a case
+
+A payment that was held for more than 7 days before this service first started gets no case, because Kafka has deleted its event. This lists the transfer IDs of payments that wait for a person but have no case. Run it in Bash, from the root of the repository:
+
+```bash
+ids() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1_user" -d "$1_db" -qtAc "$2" < /dev/null; }
+held=$(ids wallet "SELECT id FROM transfers WHERE status = 'IN_REVIEW'") \
+  && cases=$(ids case 'SELECT transfer_id FROM cases') \
+  && comm -23 <(sort <<< "$held") <(sort <<< "$cases") \
+  && echo 'Checked. Every ID above has no case.'
+```
+
+- No service reads another's database here. You ask each database as its own user, and your computer compares the two lists.
+- Without the last line the check failed, and an empty list means nothing.
+- A payment held a moment ago can be in the list until its event is read. Run it again after a minute.
+- Nothing repairs such a payment yet. Its money stays reserved.
 
 ## Audit log
 

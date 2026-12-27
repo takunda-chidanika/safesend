@@ -52,14 +52,14 @@ class NeverTwiceTest extends GatewayTest {
     @EnumSource(Failure.class)
     void aPaymentArrivesOnceOnAFreshConnection(Failure failure) throws InterruptedException {
         int used = endTheKeptConnection();
-        WALLET.next(failure.reaction.get());
+        service().next(failure.reaction.get());
 
-        Answer answer = send(payment());
+        Answer answer = send(change());
 
         Thread.sleep(TIME_FOR_ANOTHER_TRY);
-        assertThat(WALLET.arrived()).as("payments that arrived").isEqualTo(1);
+        assertThat(service().arrived()).as("payments that arrived").isEqualTo(1);
         assertThat(answer.status()).as(answer.body()).isEqualTo(failure.status);
-        assertThat(WALLET.received().getFirst().connection()).as("a fresh connection").isNotEqualTo(used);
+        assertThat(service().received().getFirst().connection()).as("a fresh connection").isNotEqualTo(used);
         assertAdvice(answer);
     }
 
@@ -67,15 +67,15 @@ class NeverTwiceTest extends GatewayTest {
     @ParameterizedTest
     @EnumSource(Failure.class)
     void aPaymentArrivesOnceOnAReusedConnection(Failure failure) throws InterruptedException {
-        WALLET.next(Reaction.send(FakeWallet.ACCEPTED), failure.reaction.get());
-        assertThat(send(payment()).status()).isEqualTo(202);
+        service().next(Reaction.send(FakeWallet.ACCEPTED), failure.reaction.get());
+        assertThat(send(change()).status()).isEqualTo(202);
 
-        Answer answer = send(payment());
+        Answer answer = send(change());
 
         Thread.sleep(TIME_FOR_ANOTHER_TRY);
-        assertThat(WALLET.arrived()).as("the first payment and one more").isEqualTo(2);
+        assertThat(service().arrived()).as("the first payment and one more").isEqualTo(2);
         assertThat(answer.status()).as(answer.body()).isEqualTo(failure.status);
-        List<Received> received = WALLET.received();
+        List<Received> received = service().received();
         assertThat(received.get(1).connection()).as("the same connection").isEqualTo(received.get(0).connection());
         assertAdvice(answer);
     }
@@ -83,24 +83,24 @@ class NeverTwiceTest extends GatewayTest {
     /** The wallet restarts between two payments. Nothing was sent on the dead connection, so the next one gets a new one. */
     @Test
     void aPaymentAfterTheWalletClosedAnIdleConnectionArrivesOnce() throws InterruptedException {
-        WALLET.next(caller -> {
+        service().next(caller -> {
             Reaction.send(FakeWallet.ACCEPTED).to(caller);
             caller.close();
         });
-        assertThat(send(payment()).status()).isEqualTo(202);
+        assertThat(send(change()).status()).isEqualTo(202);
         Thread.sleep(200);
 
-        assertThat(send(payment()).status()).isEqualTo(202);
-        assertThat(WALLET.received()).extracting(Received::connection).doesNotHaveDuplicates().hasSize(2);
+        assertThat(send(change()).status()).isEqualTo(202);
+        assertThat(service().received()).extracting(Received::connection).doesNotHaveDuplicates().hasSize(2);
     }
 
     /** What Java's client does, and cannot be told not to do. Reading twice is harmless. */
     @Test
     void onlyAReadIsSentAgainAndAtMostOnce() {
-        WALLET.next(Reaction.sendThenClose(""), Reaction.sendThenClose(""), Reaction.sendThenClose(""));
+        service().next(Reaction.sendThenClose(""), Reaction.sendThenClose(""), Reaction.sendThenClose(""));
 
-        assertThat(send(request("GET " + ACCOUNT, login(token))).status()).isEqualTo(502);
-        assertThat(WALLET.arrived()).isEqualTo(2);
+        assertThat(send(request("GET " + read(), login(token))).status()).isEqualTo(502);
+        assertThat(service().arrived()).isEqualTo(2);
     }
 
     /**
@@ -109,30 +109,47 @@ class NeverTwiceTest extends GatewayTest {
      */
     @Test
     void closesAnIdleConnectionLongBeforeTheWalletDoes() {
-        send(payment());
-        int kept = WALLET.received().getFirst().connection();
-        assertThat(WALLET.ended()).doesNotContain(kept);
+        send(change());
+        int kept = service().received().getFirst().connection();
+        assertThat(service().ended()).doesNotContain(kept);
 
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(WALLET.ended()).contains(kept));
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(service().ended()).contains(kept));
 
-        assertThat(send(payment()).status()).isEqualTo(202);
-        assertThat(WALLET.received().get(1).connection()).isNotEqualTo(kept);
+        assertThat(send(change()).status()).isEqualTo(202);
+        assertThat(service().received().get(1).connection()).isNotEqualTo(kept);
+    }
+
+    /** {@link ResolveNeverTwiceTest} runs the same tests for the case service. */
+    FakeWallet service() {
+        return WALLET;
+    }
+
+    String change() {
+        return payment();
+    }
+
+    String read() {
+        return ACCOUNT;
+    }
+
+    String[] advice() {
+        return new String[] {"unknown", "same Idempotency-Key"};
     }
 
     /** Requests run one at a time, so there is at most one idle connection. This uses it up. */
     private int endTheKeptConnection() throws InterruptedException {
-        WALLET.next(Reaction.sendThenClose(FakeWallet.answer("202 Accepted", "{}", "Connection: close")));
-        send(payment());
+        service().next(Reaction.sendThenClose(FakeWallet.answer("202 Accepted", "{}", "Connection: close")));
+        send(change());
         Thread.sleep(100);
-        int used = WALLET.received().getFirst().connection();
-        WALLET.forget();
+        int used = service().received().getFirst().connection();
+        service().forget();
         return used;
     }
 
-    private static void assertAdvice(Answer answer) {
+    private void assertAdvice(Answer answer) {
         if (answer.status() == 502 || answer.status() == 504) {
             assertProblem(answer, answer.status());
-            assertThat(json(answer).get("detail").asString()).contains("unknown", "same Idempotency-Key");
+            assertThat(json(answer).get("detail").asString()).contains(advice());
         }
     }
 }

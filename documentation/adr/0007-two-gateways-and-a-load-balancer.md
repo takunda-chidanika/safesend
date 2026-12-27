@@ -6,9 +6,9 @@
 
 **Decision:** two layers. NGINX has the only published port, `127.0.0.1:8080`. It shares requests between two gateways and passes login pages to Keycloak. The gateways know the routes, check the token and pass it on. The wallet still checks everything again.
 
-**A POST is never sent again:** when a connection breaks halfway, nobody can tell whether the wallet got the payment. NGINX therefore passes a `POST` to the other gateway only if nothing had been sent yet. Its setting `non_idempotent` would remove that rule and must never be added. The gateway never sends a `POST` again either. The customer gets `502` or `504` and tries again with the same `Idempotency-Key`, and the wallet then answers with the first payment.
+**A POST is never sent again:** when a connection breaks halfway, nobody can tell whether the wallet got the payment. NGINX therefore passes a `POST` to the other gateway only if nothing had been sent yet. Its setting `non_idempotent` would remove that rule and must never be added. The gateway never sends a `POST` again either. The customer gets `502` or `504` and tries again with the same `Idempotency-Key`, and the wallet then answers with the first payment. An analyst's decision needs no key: sending the same one again is safe, see ADR 0009.
 
-**A GET may be sent again:** NGINX may pass it to the other gateway, and Java's HTTP client in the gateway may send it to the wallet once more if the connection ends before an answer. Reading moves no money. But the wallet records every refused read, so one refused `GET` can be in the audit log more than once.
+**A GET may be sent again:** NGINX may pass it to the other gateway, and Java's HTTP client in the gateway may send it to the service once more if the connection ends before an answer. Reading moves no money. But the wallet records every refused read, and the case service also every allowed read of a case. So one refused `GET` can be in the audit log more than once, and the log can show an analyst reading a case twice who opened it once.
 
 **Time limits get shorter towards the inside:** NGINX waits 15 seconds and the gateway 10. The inner one gives up first and can say what went wrong. Idle connections work the same way: NGINX closes them after 10 seconds and the gateway keeps them at least 30, so NGINX does not send a `POST` on a connection that is just closing.
 
@@ -17,10 +17,10 @@
 | Network | Who is on it |
 |---|---|
 | `front` | NGINX, both gateways, Keycloak |
-| `services` | Both gateways, wallet |
-| `data` | PostgreSQL, Kafka, wallet, fraud, Keycloak |
+| `services` | Both gateways, wallet, case service |
+| `data` | PostgreSQL, Kafka, wallet, case service, fraud, Keycloak |
 
-A container reaches only those it shares a network with. So the gateways cannot reach Kafka, which has no login, or the databases, and NGINX cannot reach the wallet. `infra/check_platform.sh` compares the Compose file with this table. `services` and `data` have no route to the internet. `front` has one, because Docker cannot publish a port without it.
+A container reaches only those it shares a network with. So the gateways cannot reach Kafka, which has no login, or the databases, and NGINX cannot reach the wallet or the case service. Fraud can reach both of them over `data`, and only their token checks refuse it. `infra/check_platform.sh` compares the Compose file with this table. `services` and `data` have no route to the internet. `front` has one, because Docker cannot publish a port without it.
 
 **The admin console is closed on the published port**, as ADR 0006 requires. Admin work is done inside the Keycloak container, see `infra/keycloak/README.md`.
 
@@ -32,7 +32,8 @@ A container reaches only those it shares a network with. So the gateways cannot 
 - Docker gives NGINX the same address for every caller from this computer. So everyone shares one rate limit, and one busy caller can use it up for all. That is fine for a local demo. A real deployment needs the caller's own address.
 - While a gateway is gone, NGINX keeps its old address if Docker's DNS answers with an error instead of "not found". If Keycloak restarts in that time and gets this address, some `/api/` requests get Keycloak's `404` until the gateway is back. No payment is made by that.
 - Keycloak believes the forwarding headers of every container that reaches it. A container could fake its address in Keycloak's log, but not the token issuer, which is fixed.
+- NGINX has 512 connections in total, and each waiting request uses two: one to the caller and one to a gateway. So about 250 requests that wait for one hanging service fill it. Until they end, after at most 10 seconds each, NGINX takes no new ones, also not for the other service or for login.
 - There is no HTTPS, so the port must stay on `127.0.0.1`.
-- NGINX, Keycloak, PostgreSQL, Kafka and the wallet each run once. If one stops, so does its part.
+- NGINX, Keycloak, PostgreSQL, Kafka, the wallet and the case service each run once. If one stops, so does its part.
 
 **Rejected:** publishing both gateways, which leaves the choice and the retry to every caller. Moving to the other gateway on `502`, `503` or `504`, because a gateway that answers has already handled the request. One network for everything, where a broken gateway could send events to Kafka.

@@ -125,6 +125,7 @@ class LoginTest extends GatewayTest {
             assertThat(answer.body()).doesNotContain(token);
         }
         assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
         assertThat(output.getAll()).contains("answered with 401").doesNotContain(token, customer.toString());
     }
 
@@ -137,6 +138,7 @@ class LoginTest extends GatewayTest {
             assertThat(answer.all("WWW-Authenticate")).containsExactly("Bearer");
         }
         assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 
     @ParameterizedTest
@@ -146,6 +148,7 @@ class LoginTest extends GatewayTest {
             assertProblem(send(call), 401);
         }
         assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 
     @Test
@@ -154,6 +157,7 @@ class LoginTest extends GatewayTest {
         assertProblem(send(post("/api/transfers", "access_token=" + token,
                 "Content-Type: application/x-www-form-urlencoded")), 401);
         assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 
     /** Looking for a fitting answer format must not change the status. */
@@ -164,21 +168,24 @@ class LoginTest extends GatewayTest {
         assertThat(send(request("GET /unknown", "Accept: " + accept, login(token))).status()).isEqualTo(404);
     }
 
-    /** Otherwise the refusal would be missing from the wallet's audit log. */
+    /** Otherwise the refusal would be missing from the audit log of the service. */
     @ParameterizedTest
-    @ValueSource(strings = {"analyst", "internal", ""})
+    @ValueSource(strings = {"customer", "analyst", "internal", ""})
     void aWrongRoleReachesTheWalletWhichRefusesAndRecordsIt(String role) {
         String other = KEYCLOAK.token(customer, role);
 
         for (String call : everyCall(login(other))) {
             WALLET.next(Reaction.send(FakeWallet.answer("403 Forbidden", "{\"detail\":\"from the wallet\"}")));
+            CASE_SERVICE.next(Reaction.send(FakeWallet.answer("403 Forbidden", "{\"detail\":\"from the wallet\"}")));
             Answer answer = send(call);
 
             assertThat(answer.status()).isEqualTo(403);
             assertThat(answer.body()).isEqualTo("{\"detail\":\"from the wallet\"}");
         }
-        assertThat(WALLET.received()).hasSize(3)
-                .allSatisfy(call -> assertThat(call.all("Authorization")).containsExactly("Bearer " + other));
+        for (FakeWallet service : List.of(WALLET, CASE_SERVICE)) {
+            assertThat(service.received()).hasSize(3)
+                    .allSatisfy(call -> assertThat(call.all("Authorization")).containsExactly("Bearer " + other));
+        }
     }
 
     @Test
@@ -202,6 +209,8 @@ class LoginTest extends GatewayTest {
 
     private static List<String> everyCall(String header) {
         return List.of(post("/api/transfers", PAYMENT, header, "Content-Type: application/json", "Idempotency-Key: key"),
-                request("GET " + TRANSFER, header), request("GET " + ACCOUNT, header));
+                request("GET " + TRANSFER, header), request("GET " + ACCOUNT, header),
+                request("GET " + CASES + "?status=OPEN", header), request("GET " + CASE, header),
+                post(CASE + "/resolve", DECISION, header, "Content-Type: application/json"));
     }
 }

@@ -1,6 +1,7 @@
 package com.safesend.gateway.exception;
 
-import com.safesend.gateway.filter.WalletAnswer;
+import com.safesend.gateway.filter.ServiceAnswer;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.ConnectException;
@@ -35,32 +36,31 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 class ApiErrorHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);
-    private static final String RESULT_UNKNOWN =
-            "The result is unknown. Send the same request again with the same Idempotency-Key.";
+    private static final String CASES = "/api/cases";
 
-    /** The wallet did not answer. Its own refusals are answers, and pass through without coming here. */
+    /** The service did not answer. Its own refusals are answers, and pass through without coming here. */
     @ExceptionHandler
-    ProblemDetail walletFailed(ResourceAccessException error) {
+    ProblemDetail serviceFailed(ResourceAccessException error, HttpServletRequest request) {
         Throwable cause = NestedExceptionUtils.getMostSpecificCause(error);
         if (isBeforeSending(error.getCause())) {
-            return problem(HttpStatus.SERVICE_UNAVAILABLE, "SafeSend is not available right now. Nothing was sent, so try"
-                    + " again later. For a payment use the same Idempotency-Key.", cause);
+            return problem(HttpStatus.SERVICE_UNAVAILABLE, nothingSent(request), cause);
         }
         return error.getCause() instanceof HttpTimeoutException
-                ? problem(HttpStatus.GATEWAY_TIMEOUT, RESULT_UNKNOWN, cause)
-                : problem(HttpStatus.BAD_GATEWAY, RESULT_UNKNOWN, cause);
+                ? problem(HttpStatus.GATEWAY_TIMEOUT, resultUnknown(request), cause)
+                : problem(HttpStatus.BAD_GATEWAY, resultUnknown(request), cause);
     }
 
-    /** The wallet broke off in the middle of its answer. */
+    /** The service broke off in the middle of its answer. */
     @ExceptionHandler
-    ProblemDetail answerBrokeOff(WalletAnswer.BrokeOff error, HttpServletResponse response) throws IOException {
+    ProblemDetail answerBrokeOff(ServiceAnswer.BrokeOff error, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
         if (response.isCommitted()) {
             // The status is already on its way. Tomcat then cuts the connection, so the answer does not look complete.
             throw error;
         }
-        // Otherwise the length of the wallet's answer would cut off this one.
+        // Otherwise the length of the service's answer would cut off this one.
         response.setContentLengthLong(-1);
-        return problem(HttpStatus.BAD_GATEWAY, RESULT_UNKNOWN, error);
+        return problem(HttpStatus.BAD_GATEWAY, resultUnknown(request), error);
     }
 
     /** Spring's own header says what exactly is wrong with the token. */
@@ -89,13 +89,13 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler
-    ProblemDetail unexpected(Exception error, HttpServletResponse response) throws Exception {
+    ProblemDetail unexpected(Exception error, HttpServletRequest request, HttpServletResponse response) throws Exception {
         if (response.isCommitted()) {
             throw error;
         }
         log.error("Request failed, {} at {}", error.getClass().getName(),
                 Arrays.stream(error.getStackTrace()).findFirst().orElse(null));
-        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, RESULT_UNKNOWN);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, resultUnknown(request));
     }
 
     /** Spring's own message repeats the address. */
@@ -110,6 +110,23 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
             HttpStatusCode status, WebRequest request) {
         log.info("Request answered with {}, {}", status.value(), error.getClass().getSimpleName());
         return super.handleExceptionInternal(error, body, headers, status, request);
+    }
+
+    private static String nothingSent(HttpServletRequest request) {
+        String advice = "SafeSend is not available right now. Nothing was sent, so try again later.";
+        return isAboutCases(request) ? advice : advice + " For a payment use the same Idempotency-Key.";
+    }
+
+    private static String resultUnknown(HttpServletRequest request) {
+        return isAboutCases(request)
+                ? "The result is unknown. It is safe to send the same request again: the same decision with the same note"
+                        + " is recognised and counts only once."
+                : "The result is unknown. Send the same request again with the same Idempotency-Key.";
+    }
+
+    /** An address spelled in any other way reaches no service. */
+    private static boolean isAboutCases(HttpServletRequest request) {
+        return request.getRequestURI().equals(CASES) || request.getRequestURI().startsWith(CASES + "/");
     }
 
     private static boolean isBeforeSending(Throwable error) {

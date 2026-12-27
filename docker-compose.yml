@@ -6,10 +6,11 @@ x-gateway: &gateway
   networks: [front, services]
   environment: &gateway-environment
     WALLET_URL: http://wallet:8080
+    CASES_URL: http://cases:8080
     # The name inside every token, and the address where the gateway fetches the public keys.
     SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
     SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
-  # No depends_on: a gateway starts without the wallet and Keycloak, and answers with an error until they are there.
+  # No depends_on: a gateway starts without the services and Keycloak, and answers with an error until they are there.
   healthcheck:
     test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
     interval: 10s
@@ -195,6 +196,32 @@ services:
       start_interval: 2s
     mem_limit: 640m
 
+  cases:
+    build: ./case-service
+    networks: [services, data]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/case_db
+      SPRING_DATASOURCE_USERNAME: case_user
+      SPRING_DATASOURCE_PASSWORD: ${CASE_DB_PASSWORD:?is required, see .env.example}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
+    # Not Kafka and not Keycloak, for the same reasons as the wallet. Analysts can decide while Kafka is down.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 640m
+    # While Kafka is down, a stop first waits for the event being sent, at most 30 seconds, and for the consumers.
+    # Docker's default of 10 would kill it. That loses nothing, but the next start then waits longer for Kafka.
+    stop_grace_period: 45s
+
   fraud:
     build: ./fraud-service
     networks: [data]
@@ -221,7 +248,8 @@ services:
     mem_limit: 256m
 
 # Who can reach whom. A container finds and reaches only the containers it shares a network with, so the gateways
-# cannot reach PostgreSQL or Kafka, and NGINX cannot reach the wallet. "internal" also means no way to the internet.
+# cannot reach PostgreSQL or Kafka, and NGINX cannot reach the wallet or the case service. "internal" also means no
+# way to the internet.
 networks:
   # Not internal, because Docker cannot publish a port from an internal network.
   front:

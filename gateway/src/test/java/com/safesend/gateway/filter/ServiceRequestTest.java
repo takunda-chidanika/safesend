@@ -2,16 +2,19 @@ package com.safesend.gateway.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.safesend.gateway.FakeWallet;
+import com.safesend.gateway.FakeWallet.Reaction;
 import com.safesend.gateway.FakeWallet.Received;
 import com.safesend.gateway.GatewayTest;
 import com.safesend.gateway.RawHttp;
+import com.safesend.gateway.RawHttp.Answer;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** What of a request reaches the wallet. */
-class WalletRequestTest extends GatewayTest {
+/** What of a request reaches the wallet or the case service. */
+class ServiceRequestTest extends GatewayTest {
 
     private static final int LIMIT = 16 * 1024;
 
@@ -66,6 +69,76 @@ class WalletRequestTest extends GatewayTest {
         assertThat(received.text()).isEqualTo(PAYMENT);
     }
 
+    /** The case service has no use for the key, and nothing from the caller goes further than needed. */
+    @Test
+    void theCaseServiceGetsTheSameWithoutTheIdempotencyKey() {
+        send(post(CASE + "/resolve?status=OPEN&note=secret", DECISION, login(token), "Content-Type: application/json",
+                "Accept: application/json", "API-Version: 1", "Idempotency-Key: key", "X-Forwarded-For: 1.2.3.4",
+                "X-User-Id: admin", "Cookie: session=1"));
+
+        Received received = onlyRequest(CASE_SERVICE);
+        assertThat(received.requestLine()).isEqualTo("POST " + CASE + "/resolve HTTP/1.1");
+        assertThat(received.headers()).extracting(header -> header.split(":")[0].toLowerCase()).containsExactlyInAnyOrder(
+                "content-length", "host", "user-agent", "authorization", "content-type", "accept", "api-version");
+        assertThat(received.all("Authorization")).containsExactly("Bearer " + token);
+        assertThat(received.all("API-Version")).containsExactly("1");
+        assertThat("http://" + received.all("Host").getFirst()).isEqualTo(CASE_SERVICE.url());
+        assertThat(received.text()).isEqualTo(DECISION);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"status=OPEN", "status=OPEN&limit=5", "access_token=x&status=OPEN&", "status=OPEN&Status=x"})
+    void theListGetsOneKnownStatusAndNoOtherParameter(String query) {
+        assertThat(send(request("GET " + CASES + "?" + query, login(token))).status()).isEqualTo(202);
+
+        assertThat(onlyRequest(CASE_SERVICE).requestLine()).isEqualTo("GET /api/cases?status=OPEN HTTP/1.1");
+    }
+
+    /**
+     * The case service then answers 400 for the missing status. If the gateway did that itself, a customer who tries
+     * this would be missing from the audit log.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?", "?status", "?status=", "?status=open", "?status=APPROVED", "?status=1000000001",
+            "?status=OPEN,OPEN", "?status=OPEN+", "?status=OPEN=", "?status=OPEN&status=OPEN", "?status=OPEN&status=REJECTED",
+            "?status=REJECTED&status=OPEN", "?status=OPEN&status", "?status=%4FPEN", "?st%61tus=OPEN",
+            "?status=OPEN&st%61tus=REJECTED", "?status=OPEN%26x=1", "?status=OPEN%0d%0aX:1", "?status=OPEN%00",
+            "?status=%zz", "?status=%", "?Status=OPEN", "?status=OPEN;status=OPEN", "?x?status=OPEN"})
+    void anyOtherStatusIsLeftOutAndTheCaseServiceRefuses(String query) {
+        CASE_SERVICE.next(Reaction.send(FakeWallet.answer("400 Bad Request", "{\"detail\":\"from the case service\"}")));
+
+        Answer answer = send(request("GET " + CASES + query, login(token)));
+
+        assertThat(onlyRequest(CASE_SERVICE).requestLine()).isEqualTo("GET /api/cases HTTP/1.1");
+        assertThat(answer.status()).isEqualTo(400);
+        assertThat(answer.body()).isEqualTo("{\"detail\":\"from the case service\"}");
+    }
+
+    /** Tomcat refuses these characters before anybody looks at the token, here and in the case service. */
+    @ParameterizedTest
+    @ValueSource(strings = {"?status[]=OPEN", "?status=OPEN|x", "?status=\"OPEN\"", "?status=<OPEN>"})
+    void aCharacterThatIsNotAllowedInAnAddressIsRefusedAtOnce(String query) {
+        assertThat(send(request("GET " + CASES + query, login(token))).status()).isEqualTo(400);
+        assertThat(CASE_SERVICE.arrived()).isZero();
+    }
+
+    @Test
+    void aStatusIsPassedOnOnlyForTheList() {
+        send(request("GET " + CASE + "?status=OPEN", login(token)));
+        send(request("GET " + ACCOUNT + "?status=OPEN", login(token)));
+
+        assertThat(onlyRequest(CASE_SERVICE).requestLine()).isEqualTo("GET " + CASE + " HTTP/1.1");
+        assertThat(onlyRequest().requestLine()).isEqualTo("GET " + ACCOUNT + " HTTP/1.1");
+    }
+
+    @Test
+    void aStatusInTheBodyOfAReadIsNotTheStatus() {
+        send(request("GET " + CASES, login(token), "Content-Type: application/x-www-form-urlencoded",
+                "Content-Length: 11") + "status=OPEN");
+
+        assertThat(onlyRequest(CASE_SERVICE).requestLine()).isEqualTo("GET /api/cases HTTP/1.1");
+    }
+
     @Test
     void aFakedHostDoesNotChangeWhereTheRequestGoes() {
         send(request("GET " + ACCOUNT, login(token)).replace("localhost:8080", "evil.host:99"));
@@ -113,7 +186,11 @@ class WalletRequestTest extends GatewayTest {
     }
 
     private static Received onlyRequest() {
-        List<Received> received = WALLET.received();
+        return onlyRequest(WALLET);
+    }
+
+    private static Received onlyRequest(FakeWallet service) {
+        List<Received> received = service.received();
         assertThat(received).hasSize(1);
         return received.getFirst();
     }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.safesend.gateway.GatewayTest;
 import com.safesend.gateway.TestKeycloak;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,7 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class StartTest extends GatewayTest {
 
     private static final Map<String, String> SETTINGS = Map.of("WALLET_URL", "http://wallet:8080",
-            "INSTANCE_NAME", INSTANCE, ISSUER_PROPERTY, TestKeycloak.ISSUER, KEYS_PROPERTY, "http://127.0.0.1:1/certs");
+            "CASES_URL", "http://cases:8080", "INSTANCE_NAME", INSTANCE, ISSUER_PROPERTY, TestKeycloak.ISSUER, KEYS_PROPERTY, "http://127.0.0.1:1/certs");
 
     @Test
     void startsWithAllSettings() {
@@ -23,7 +24,7 @@ class StartTest extends GatewayTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"WALLET_URL", "INSTANCE_NAME", ISSUER_PROPERTY, KEYS_PROPERTY})
+    @ValueSource(strings = {"WALLET_URL", "CASES_URL", "INSTANCE_NAME", ISSUER_PROPERTY, KEYS_PROPERTY})
     void doesNotStartWithoutASetting(String name) {
         var settings = new LinkedHashMap<>(SETTINGS);
         settings.remove(name);
@@ -35,10 +36,12 @@ class StartTest extends GatewayTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"wallet:8080", "wallet", "http:///", "ftp://wallet:8080", "http://wallet:8080/api"})
-    void doesNotStartWithAWrongWalletAddress(String address) {
-        var settings = new LinkedHashMap<>(SETTINGS);
-        settings.put("WALLET_URL", address);
-        assertThatThrownBy(() -> startWith(settings)).hasStackTraceContaining("WALLET_URL");
+    void doesNotStartWithAWrongAddressOfAService(String address) {
+        for (String name : List.of("WALLET_URL", "CASES_URL")) {
+            var settings = new LinkedHashMap<>(SETTINGS);
+            settings.put(name, address);
+            assertThatThrownBy(() -> startWith(settings)).hasStackTraceContaining(name + " must look like");
+        }
     }
 
     private static boolean startWith(Map<String, String> settings) {

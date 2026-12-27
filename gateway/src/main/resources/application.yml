@@ -1,15 +1,19 @@
-# The addresses and the name of this gateway come from the environment, see docker-compose.yml.
+# The addresses of the services and the name of this gateway come from the environment, see docker-compose.yml.
 spring:
   application:
     name: gateway
+  threads:
+    virtual:
+      # A call that waits for a hanging service holds a thread. With Tomcat's 200, one such service could stop all calls.
+      enabled: true
   cloud:
     gateway:
       server:
         webmvc:
-          # Rewrites a form before it is passed on. The wallet must see the body as it was sent.
+          # Rewrites a form before it is passed on. A service must see the body as it was sent.
           form-filter:
             enabled: false
-          # Needed to send the wallet a length instead of pieces.
+          # Needed to send a service a length instead of pieces.
           remove-content-length-request-headers-filter:
             enabled: false
   servlet:
@@ -36,5 +40,5 @@ logging:
     # At INFO these two repeat an address, header or parameter that they cannot read, and it may hold a token.
     org.apache.coyote.http11: warn
     org.apache.tomcat.util.http: warn
-    # Repeats an address without a route, which may hold an account ID.
+    # Repeats an address without a route, which may hold an account or case ID.
     org.springframework.web.servlet.PageNotFound: error
