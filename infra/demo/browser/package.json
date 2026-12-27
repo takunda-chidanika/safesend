@@ -1,0 +1,14 @@
+{
+  "name": "safesend-story",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The whole story in a real browser. Run it with infra/demo/story.sh.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "24.24.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}
