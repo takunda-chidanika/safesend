@@ -101,7 +101,9 @@ This is a choreographed saga. Releasing the reservation is the compensating acti
 | Method | Path | Role |
 |---|---|---|
 | POST | `/api/transfers` | customer |
+| GET | `/api/transfers` (the newest 20, sent and received) | customer |
 | GET | `/api/transfers/{id}` | customer |
+| GET | `/api/accounts` (the caller's own) | customer |
 | GET | `/api/accounts/{id}` | customer |
 | GET | `/api/cases?status=OPEN` | analyst |
 | GET | `/api/cases/{id}` | analyst |
