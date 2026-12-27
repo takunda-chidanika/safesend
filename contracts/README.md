@@ -40,6 +40,31 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 - For `OLD`, the schema allows only the reasons in the table. The old rule is fixed, so anything else is a bug.
 - The schema does not check that the score fits the decision, because the limits are fraud's own business rule.
 
+## Events that were set aside
+
+An event that a service cannot use goes to that service's own topic: `wallet.dead-letter`, `cases.dead-letter` or `fraud.dead-letter`. Each has 1 partition, keeps events for 30 days and takes up to 2 MB, because the headers make a copy larger than its original. The producer for the copy must allow 2 MB as well. A service writes only to its own. ADR 0010 says when and why, and which services already do it.
+
+**Key and value are the original bytes**, unchanged. A missing key or value stays missing. Headers that the original carried are not copied, because our events have none. The copy has exactly these headers, all required and all UTF-8 text:
+
+| Header | Content |
+|---|---|
+| `safesend-original-topic` | Such as `transfer.scored` |
+| `safesend-original-partition` | A decimal number |
+| `safesend-original-offset` | A decimal number |
+| `safesend-reason` | One of the codes below |
+| `safesend-set-aside-at` | UTC, such as `2026-12-27T08:00:00.123Z` |
+
+| Reason | Meaning |
+|---|---|
+| `UNREADABLE_EVENT` | Not JSON, no value, a wrong type or version, a missing or wrong field, or the same sender and recipient |
+| `UNKNOWN_TRANSFER` | The wallet has no such payment or account |
+| `DETAILS_DO_NOT_MATCH` | The payment is known, but with other details |
+| `EVENT_ID_REUSED` | The `eventId` was already used for another payment |
+
+- **Never in a header:** an error text, a class name or a stack trace, because those can repeat content.
+- **The position** of an event is `<topic>/<partition>/<offset>`, such as `transfer.scored/3/17`. The audit log and `infra/kafka/dead-letters.sh` use it as its name.
+- **The same event can be there twice.** A replayed event comes back to its original topic with the same `eventId`, without these headers and at a new position.
+
 ## Changing an event
 
 The schemas are open: unknown fields are allowed. Services are deployed at different times, so an old consumer must keep working when a producer starts sending a new field.
