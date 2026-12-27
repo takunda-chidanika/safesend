@@ -103,7 +103,8 @@ The reasons are the same as in `documentation/adr/0004-apply-each-decision-once.
 
 Only the exception `WrongEvent` sets an event aside. An error that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
 
-- **A `REVIEW` event that was set aside means that a held payment has no case.** No analyst sees it, and its money stays reserved until the cause is repaired and the event is run again. The next section finds such payments.
+- **A `REVIEW` event that was set aside usually means that a held payment has no case.** No analyst sees it, and its money stays reserved until the cause is repaired and the event is run again. The next section finds such payments.
+- **After a contradiction there can be a case.** With `DETAILS_DO_NOT_MATCH` the payment always has one, and its details may be the wrong ones. With `EVENT_ID_REUSED` it may have one too. The command in the next section does not list such a payment. The audit log shows it, see "Look up a refused event".
 - An unreadable event is set aside even if it was an `APPROVE` or `BLOCK`, which need no case. Nobody can know.
 - **Order:** the service writes `REFUSED` to the audit log, copies the event to `cases.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
@@ -117,7 +118,7 @@ Only the exception `WrongEvent` sets an event aside. An error that nobody expect
 
 A held payment has no case in two situations:
 
-- **Its event was set aside.** The money stays reserved until the cause is repaired and the event is run again from `cases.dead-letter`. Kafka keeps it there for 30 days.
+- **Its event was set aside**, and no other event opened a case. The money stays reserved until the cause is repaired and the event is run again from `cases.dead-letter`. Kafka keeps it there for 30 days.
 - **It was held for more than 7 days before this service first started.** Kafka has deleted its event, and nothing repairs such a payment yet. Its money stays reserved.
 
 This lists the transfer IDs of payments that wait for a person but have no case. Run it in Bash, from the root of the repository:
@@ -133,7 +134,22 @@ held=$(ids wallet "SELECT id FROM transfers WHERE status = 'IN_REVIEW'") \
 - No service reads another's database here. You ask each database as its own user, and your computer compares the two lists.
 - Without the last line the check failed, and an empty list means nothing.
 - A payment held a moment ago can be in the list until its event is read. Run it again after a minute.
-- An unreadable event does not say which payment it was about, so its audit entry does not either. The list is then the only place that shows the payment.
+- It cannot find a payment that has a case with wrong details. Look at the refused events for that.
+
+### Look up a refused event
+
+`event_position` in the audit log is the same position as in the technical log and in the headers of the copy. This lists every refused event, with the case that has the same correlation ID:
+
+```bash
+docker compose exec -T postgres psql -U case_user -d case_db -c "
+  SELECT a.occurred_at, a.event_position, a.reason_code, a.correlation_id, c.id AS case_id, c.status
+  FROM audit_log a LEFT JOIN cases c ON c.correlation_id = a.correlation_id
+  WHERE a.action = 'READ_EVENT' ORDER BY a.id" < /dev/null
+```
+
+- For one event, add `AND a.event_position = 'transfer.scored/3/17'`. To find everything about one payment, search `audit_log` by its `correlation_id`.
+- **`DETAILS_DO_NOT_MATCH`:** compare the case with the payment in the wallet before anybody decides about it. The entry does not say which details differ, because the audit log holds no amounts.
+- **An empty `case_id` does not prove that there is no case.** The correlation ID comes from the refused event and can be wrong too. If the event had no readable one, it is calculated from the position and matches nothing.
 
 ## Audit log
 

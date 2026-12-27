@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 
 /** What is set aside, what never is, and what happens when setting aside fails. */
@@ -290,20 +291,23 @@ class DeadLettersTest extends EventTest {
     }
 
     private void assertHeldBackWhileSettingAsideFails(Held held, CapturedOutput output) {
-        assertAnotherPartitionContinues(held, output);
+        assertAnotherPartitionContinues(held);
         waiting().untilAsserted(() -> assertThat(linesWith(output, "Event " + held.wrong() + " could not be set aside"))
                 .isGreaterThanOrEqualTo(2));
         assertNotPassedOver(held.wrong());
         assertThat(casesFor(held.behind())).isZero();
     }
 
-    /** After the third try the wrong event waits four seconds. With a shared thread, the other payment would wait too. */
-    private void assertAnotherPartitionContinues(Held held, CapturedOutput output) {
-        waiting().untilAsserted(() ->
-                assertThat(linesWith(output, "Event " + held.wrong() + " is wrong, try 3 of 4")).isPositive());
-        UUID elsewhere = publishGood((held.wrong().partition() + 1) % PARTITIONS);
-        waiting().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(casesFor(elsewhere)).isEqualTo(1));
+    /**
+     * A shared thread would also get to the other payment, but only between the waits for the wrong event. So this looks
+     * at the threads too, and not at the time, which depends on how busy the computer is.
+     */
+    private void assertAnotherPartitionContinues(Held held) {
+        waitForACase(publishGood((held.wrong().partition() + 1) % PARTITIONS));
         assertThat(casesFor(held.behind())).isZero();
+        var listener = (ConcurrentMessageListenerContainer<?, ?>) listeners.getListenerContainers().iterator().next();
+        waiting().untilAsserted(() -> assertThat(listener.getContainers()).as("one thread for each partition")
+                .hasSize(PARTITIONS).allSatisfy(thread -> assertThat(thread.getAssignedPartitions()).hasSize(1)));
     }
 
     private void assertSetAsideAfterwards(Held held, CapturedOutput output) {

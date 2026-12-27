@@ -128,7 +128,7 @@ class TransferScoredListenerTest extends EventTest {
         assertThat(read(transfer).path("heldSince").asString()).isEqualTo("2001-01-01T00:00:00.123456Z");
     }
 
-    /** The time belongs to the event and not to the payment. Nobody gains if this holds back a partition. */
+    /** The time belongs to the event and not to the payment. Nobody gains if this is set aside as wrong. */
     @Test
     void aRepeatThatDiffersOnlyInItsTimeKeepsTheFirstTime() {
         String event = scored(transfer, "REVIEW");
