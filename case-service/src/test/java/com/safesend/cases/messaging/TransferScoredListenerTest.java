@@ -199,7 +199,7 @@ class TransferScoredListenerTest extends EventTest {
             "amount":"7777.77"           | "amount":7777.77
             "amount":"7777.77"           | "amount":"07777.77"
             "amount":"7777.77"           | "amount":"0.00"
-            "currency":"ZAR"             | "currency":"USD"
+            "currency":"USD"             | "currency":"ZAR"
             "eventId":"                  | "eventId":"contentOfTheEvent
             "transferId":"               | "transferId":"contentOfTheEvent
             "correlationId":             | "other":

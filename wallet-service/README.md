@@ -15,7 +15,7 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 | `GET /api/accounts/{id}` | `200` with balance, reserved and available | `400`, `401`, `403`, `404`, `503` |
 
 ```json
-{ "senderAccountId": "11111111-1111-4111-8111-111111111111", "recipientAccountNumber": "1000000002", "amount": "100.00", "currency": "ZAR" }
+{ "senderAccountId": "11111111-1111-4111-8111-111111111111", "recipientAccountNumber": "1000000002", "amount": "100.00", "currency": "USD" }
 ```
 
 - `API-Version: 1` chooses the version. Without the header it is 1, and an unknown version gets `400`. A breaking change becomes version 2 beside version 1.

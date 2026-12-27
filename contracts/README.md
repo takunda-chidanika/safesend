@@ -70,7 +70,7 @@ An event that a service cannot use goes to that service's own topic: `wallet.dea
 The schemas are open: unknown fields are allowed. Services are deployed at different times, so an old consumer must keep working when a producer starts sending a new field.
 
 - **Same version:** add an optional field. Consumers ignore fields they do not know.
-- **New version, in a new file:** remove or rename a field, change its type or meaning, make it required, or add a `decision` or `currency` value. Consumers must support the new version before a producer sends it.
+- **New version, in a new file:** remove or rename a field, change its type or meaning, make it required, or add a `decision` or `currency` value. Consumers must support the new version before a producer sends it. There is a single exception: the change to `USD` stayed in version 1, see [ADR 0011](../documentation/adr/0011-us-dollars.md).
 
 The cost of open schemas is that a misspelt optional field or a leaked name passes. So **producers test strictly**: their tests also refuse any field that is not in the schema. `infra/check_events.py` shows how.
 

@@ -22,7 +22,7 @@ class DecisionEventTest {
             "correlationId":"44444444-4444-4444-8444-444444444444",\
             "data":{"transferId":"55555555-5555-4555-8555-555555555555",\
             "senderAccountId":"11111111-1111-4111-8111-111111111111",\
-            "recipientAccountId":"22222222-2222-4222-8222-222222222222","amount":"9999999999999.99","currency":"ZAR",\
+            "recipientAccountId":"22222222-2222-4222-8222-222222222222","amount":"9999999999999.99","currency":"USD",\
             "decision":"APPROVE"}}""";
 
     @Test

@@ -37,7 +37,7 @@ class CaseOpeningServiceTest extends CaseTest {
         cases.open(new ReviewRequest(event, correlation, HELD_SINCE, payment));
 
         assertThat(db.sql("SELECT status || ' ' || amount || ' ' || currency FROM cases WHERE transfer_id = ?")
-                .param(payment.transferId()).query(String.class).single()).isEqualTo("OPEN 5000.00 ZAR");
+                .param(payment.transferId()).query(String.class).single()).isEqualTo("OPEN 5000.00 USD");
         assertThat(db.sql("""
                 SELECT actor || ' ' || action || ' ' || entity_type || ' ' || outcome FROM audit_log
                 JOIN cases ON cases.id = entity_id WHERE audit_log.correlation_id = ?""")

@@ -218,7 +218,7 @@ class TransferApiTest extends WalletTest {
         TestAccount sender = openAccount("1000.00");
         String valid = body(sender.id(), openAccount("0.00").number(), "1.00");
 
-        assertProblem(post(valid.replace("ZAR", "USD"), newKey()), 400);
+        assertProblem(post(valid.replace("USD", "ZAR"), newKey()), 400);
         assertProblem(post(valid.replace("\"currency\"", "\"other\""), newKey()), 400);
         assertProblem(post(body(sender.id(), "123", "1.00"), newKey()), 400);
         assertProblem(post(valid.replace(sender.id().toString(), "x"), newKey()), 400);

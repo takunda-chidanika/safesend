@@ -109,7 +109,7 @@ class TransferScoredListenerTest extends EventTest {
             UNREADABLE_EVENT     | "amount":"77.77"           | "amount":"077.77"
             UNREADABLE_EVENT     | "amount":"77.77"           | "amount":"0.00"
             DETAILS_DO_NOT_MATCH | "amount":"77.77"           | "amount":"77.78"
-            UNREADABLE_EVENT     | "currency":"ZAR"           | "currency":"USD"
+            UNREADABLE_EVENT     | "currency":"USD"           | "currency":"ZAR"
             UNREADABLE_EVENT     | "eventId":"                | "eventId":"contentOfTheEvent
             UNREADABLE_EVENT     | "transferId":"             | "transferId":"contentOfTheEvent
             UNREADABLE_EVENT     | "correlationId":           | "other":

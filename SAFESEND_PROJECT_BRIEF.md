@@ -183,7 +183,7 @@ Every event uses the same envelope:
     "senderAccountId": "uuid",
     "recipientAccountId": "uuid",
     "amount": "3000.00",
-    "currency": "ZAR",
+    "currency": "USD",
     "score": 50,
     "decision": "REVIEW",
     "decidedBy": "NEW",

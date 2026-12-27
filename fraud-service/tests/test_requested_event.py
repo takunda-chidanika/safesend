@@ -53,7 +53,7 @@ def test_refuses_what_is_not_an_event(value: bytes | None):
         ("version", True),
         ("version", "1"),
         ("version", 1.0),
-        ("currency", "USD"),
+        ("currency", "ZAR"),
         ("currency", None),
         ("amount", 3000.00),
         ("amount", 3000),

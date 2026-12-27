@@ -113,7 +113,7 @@ public abstract class WalletTest {
 
     protected static String body(UUID sender, String recipientNumber, String amount) {
         return """
-                {"senderAccountId": "%s", "recipientAccountNumber": "%s", "amount": "%s", "currency": "ZAR"}"""
+                {"senderAccountId": "%s", "recipientAccountNumber": "%s", "amount": "%s", "currency": "USD"}"""
                 .formatted(sender, recipientNumber, amount);
     }
 

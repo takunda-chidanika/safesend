@@ -169,7 +169,7 @@ abstract class EventTest extends CaseTest {
         return """
                 {"eventId":"%s","type":"transfer.scored","version":1,"occurredAt":"2026-12-27T08:00:01Z",\
                 "correlationId":"%s","data":{"transferId":"%s","senderAccountId":"%s","recipientAccountId":"%s",\
-                "amount":"%s","currency":"ZAR","score":50,"decision":"%s","decidedBy":"NEW","reasons":["A_RULE"]}}"""
+                "amount":"%s","currency":"USD","score":50,"decision":"%s","decidedBy":"NEW","reasons":["A_RULE"]}}"""
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), transferId, sender, recipient, AMOUNT, decision);
     }
 

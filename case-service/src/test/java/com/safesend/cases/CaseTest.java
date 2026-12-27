@@ -97,7 +97,7 @@ public abstract class CaseTest {
         db.sql("""
                 INSERT INTO cases (id, transfer_id, sender_account_id, recipient_account_id, amount, currency, score,
                     reasons, decided_by, correlation_id, status, held_since, opened_at)
-                VALUES (?, ?, ?, ?, ?::numeric, 'ZAR', 50, '{AMOUNT_UNUSUAL,NEW_RECIPIENT}', 'NEW', ?, 'OPEN',
+                VALUES (?, ?, ?, ?, ?::numeric, 'USD', 50, '{AMOUNT_UNUSUAL,NEW_RECIPIENT}', 'NEW', ?, 'OPEN',
                     now() - ? * interval '1 day', now())""")
                 .params(id, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), amount, UUID.randomUUID(), daysAgo)
                 .update();

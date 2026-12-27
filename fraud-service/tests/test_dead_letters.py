@@ -132,6 +132,7 @@ UNREADABLE: dict[str, tuple[bytes | None, bytes | None, bool]] = {
     "as large as possible": (b"key", random.Random(2).randbytes(1_048_500), False),
     "wrong version": (b"key", encode(requested(version=2)), True),
     "wrong type": (b"key", encode(requested(type="transfer.scored")), True),
+    "another currency": (b"key", encode(requested(currency="ZAR")), True),
     "a number as amount": (b"key", encode(requested(amount=1234.56)), True),
     "the same sender and recipient": (
         b"key", encode(requested(senderAccountId=ACCOUNT, recipientAccountId=ACCOUNT)), True),
@@ -200,7 +201,7 @@ async def test_every_kind_of_bad_event_is_set_aside_once_and_unchanged(
     assert "secret-marker" not in log.text
     for event in (paid, changed):
         for secret in (event["eventId"], event["correlationId"], *event["data"].values()):
-            assert secret not in log.text or secret == "ZAR"
+            assert secret not in log.text or secret == "USD"
 
 
 async def test_a_bad_event_that_succeeds_on_the_fourth_try_is_a_normal_payment(

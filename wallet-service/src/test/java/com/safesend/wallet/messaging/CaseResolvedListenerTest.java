@@ -120,7 +120,7 @@ class CaseResolvedListenerTest extends EventTest {
             UNREADABLE_EVENT     | "decision":"APPROVE"       | "other":1
             UNREADABLE_EVENT     | "amount":"77.77"           | "amount":77.77
             DETAILS_DO_NOT_MATCH | "amount":"77.77"           | "amount":"77.78"
-            UNREADABLE_EVENT     | "currency":"ZAR"           | "currency":"USD"
+            UNREADABLE_EVENT     | "currency":"USD"           | "currency":"ZAR"
             UNREADABLE_EVENT     | "resolvedBy":"             | "resolvedBy":"contentOfTheEvent
             UNREADABLE_EVENT     | "resolvedBy":              | "other":
             UNREADABLE_EVENT     | "transferId":"             | "transferId":"contentOfTheEvent
