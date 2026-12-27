@@ -1,6 +1,6 @@
 # SafeSend web app
 
-The Angular app: login, menu, legal pages, and later the screens for payments and cases. The design rules are in [web-design.md](../documentation/web-design.md).
+The Angular app: login, menu, legal pages, the review queue for cases, and later the screen for payments. The design rules are in [web-design.md](../documentation/web-design.md).
 
 ## Commands
 

@@ -1,0 +1,98 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.bar p,
+.since,
+.label {
+  color: var(--safesend-muted);
+}
+
+.more,
+.empty {
+  padding: 12px 16px;
+  background: var(--safesend-white);
+}
+
+.more {
+  border-left: 4px solid var(--safesend-navy);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--safesend-white);
+}
+
+th,
+td {
+  padding: 12px;
+  border-bottom: 1px solid var(--safesend-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.amount {
+  white-space: nowrap;
+}
+
+ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+a {
+  white-space: nowrap;
+}
+
+.label {
+  display: none;
+}
+
+// Each row becomes a card, so that nothing has to be scrolled sideways.
+@media (max-width: 767px) {
+  table,
+  tbody {
+    display: block;
+    background: none;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  tr {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 12px;
+    background: var(--safesend-white);
+  }
+
+  td {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    padding: 0;
+    border: 0;
+
+    &:last-child {
+      display: block;
+    }
+  }
+
+  .label {
+    display: block;
+  }
+}

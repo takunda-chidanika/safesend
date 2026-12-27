@@ -1,0 +1,168 @@
+<p><a routerLink="/cases">Back to the open cases</a></p>
+<h1 tabindex="-1">Case</h1>
+
+@if (missing()) {
+  <p class="error-banner" role="alert">
+    This case does not exist. The address may be wrong. Go back to the open cases and choose one there.
+  </p>
+} @else if (found(); as found) {
+  <p>It is recorded in the audit log that you opened this case.</p>
+
+  <section class="card">
+    <h2>Payment</h2>
+    <dl>
+      <dt>Amount</dt>
+      <dd>
+        <strong>{{ found.amount | amount: found.currency }}</strong>
+      </dd>
+      <dt>Status of the case</dt>
+      <dd>{{ statusText(found.status) }}</dd>
+      <dt>Held since</dt>
+      <dd>{{ found.heldSince | date: time }}</dd>
+      <dt>Case opened</dt>
+      <dd>{{ found.openedAt | date: time }}</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Why it is held</h2>
+    <dl>
+      <dt>Checked by</dt>
+      <dd>
+        @switch (found.decidedBy) {
+          @case ('OLD') {
+            The old rule
+          }
+          @case ('NEW') {
+            The new rules
+          }
+          @default {
+            {{ found.decidedBy }}
+          }
+        }
+      </dd>
+      <dt>Score</dt>
+      <dd>{{ found.score ?? 'None, because the old rule has no score' }}</dd>
+      <dt>Reasons</dt>
+      <dd>
+        <ul>
+          @for (reason of reasons(); track $index) {
+            <li>{{ reason }}</li>
+          }
+        </ul>
+      </dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>IDs</h2>
+    <dl>
+      <dt>Case</dt>
+      <dd class="id">{{ found.id }}</dd>
+      <dt>Payment</dt>
+      <dd class="id">{{ found.transferId }}</dd>
+      <dt>Sender's account</dt>
+      <dd class="id">{{ found.senderAccountId }}</dd>
+      <dt>Recipient's account</dt>
+      <dd class="id">{{ found.recipientAccountId }}</dd>
+    </dl>
+  </section>
+
+  <section class="card state" tabindex="-1" aria-labelledby="decision">
+    <h2 id="decision">Decision</h2>
+
+    @if (open()) {
+      <p id="rules">
+        A decision is final. Write why you decide this way, and never write an account number in the note.
+      </p>
+      <mat-form-field subscriptSizing="dynamic">
+        <mat-label>Note</mat-label>
+        <textarea
+          matInput
+          rows="5"
+          aria-describedby="rules length"
+          [formField]="form.note"
+        ></textarea>
+        @for (error of form.note().errors(); track error.kind) {
+          <mat-error>{{ error.message }}</mat-error>
+        }
+      </mat-form-field>
+      <p id="length" class="length">
+        {{ length() }} of {{ maxNote }} characters
+        @if (length() > maxNote) {
+          <strong>, {{ length() - maxNote }} too many</strong>
+        }
+      </p>
+    }
+
+    @if (taken() && found.status === 'OPEN') {
+      <p>This case was already decided, so your decision was not saved.</p>
+    }
+
+    @if (busy()) {
+      <app-loading
+        [label]="busy() === 'sending' ? 'Sending your decision...' : 'Loading the case again...'"
+      />
+    } @else if (taken() && found.status === 'OPEN') {
+      <app-problem-box
+        [message]="problem() ?? 'SafeSend still shows the case as open. Load it again in a moment.'"
+        canRetry
+        (retry)="load()"
+      />
+    } @else if (open()) {
+      @if (problem(); as message) {
+        <app-problem-box [message]="message" />
+      }
+      @if (sent(); as request) {
+        <app-problem-box
+          [message]="'We do not know whether your decision was saved. ' + unclear()"
+          canRetry
+          (retry)="send(request)"
+        />
+        @if (stillOpenAt(); as at) {
+          <p role="status">
+            The case was still open on {{ at | date: time }}. Your decision may still be on its way.
+          </p>
+        }
+        <p>
+          You chose to <strong>{{ request.decision === 'APPROVE' ? 'approve' : 'reject' }}</strong> this
+          payment. "Try again" is safe: it sends exactly the same decision and note, and SafeSend saves them
+          only once. That is why you cannot change them now.
+        </p>
+        <p>You can also load the case again to see whether it is decided. That is recorded too.</p>
+        <button matButton type="button" (click)="load()">Load the case again</button>
+      } @else {
+        <div class="buttons">
+          <button matButton type="button" (click)="decide('APPROVE')">Approve...</button>
+          <button matButton type="button" (click)="decide('REJECT')">Reject...</button>
+        </div>
+      }
+    } @else {
+      @if (outcome(); as text) {
+        <p class="outcome" role="status">{{ text }}</p>
+      }
+      <dl>
+        <dt>Decision</dt>
+        <dd>
+          <strong>{{ statusText(found.status) }}</strong>
+        </dd>
+        <dt>Decided by</dt>
+        <dd>
+          @if (byMe()) {
+            You,
+          }
+          <span class="id">{{ found.resolvedBy }}</span>
+        </dd>
+        <dt>Decided on</dt>
+        <dd>{{ found.resolvedAt | date: time }}</dd>
+        <dt>Note</dt>
+        <dd class="note">{{ found.note }}</dd>
+      </dl>
+      <a matButton="filled" routerLink="/cases">Back to the open cases</a>
+    }
+  </section>
+} @else if (busy()) {
+  <app-loading label="Opening the case. This is recorded in the audit log." />
+} @else if (problem(); as message) {
+  <app-problem-box [message]="message" canRetry (retry)="load(); focus('h1')" />
+}

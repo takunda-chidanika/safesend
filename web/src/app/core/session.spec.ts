@@ -64,6 +64,18 @@ describe('Session', () => {
     expect(session.role()).toBeUndefined();
   });
 
+  it('knows the ID of the person only while they are logged in', async () => {
+    expect(session.userId()).toBeUndefined();
+    keycloak.loggedInAs('analyst');
+    await session.start();
+    expect(session.userId()).toBe('user-1');
+
+    const leaving = session.logout();
+    expect(session.userId()).toBeUndefined();
+    await leaving;
+    expect(session.userId()).toBeUndefined();
+  });
+
   it('says so when the login failed, and keeps nothing', async () => {
     keycloak.loggedInAs('customer').init.mockRejectedValue({ error: 'access_denied' });
     await session.start();

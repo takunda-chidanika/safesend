@@ -6,7 +6,7 @@ import {
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withRouterConfig } from '@angular/router';
 import { routes } from './app.routes';
 import { registerIcons } from './core/icons';
 import { Session } from './core/session';
@@ -20,6 +20,8 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(registerIcons),
     // Before the router starts, so that the guards know who is logged in.
     provideAppInitializer(() => inject(Session).start()),
-    provideRouter(routes),
+    // After "Stay", the Back button must still lead to the page before. Otherwise it skips one, and could open
+    // an older case, which is written to the audit log.
+    provideRouter(routes, withRouterConfig({ canceledNavigationResolution: 'computed' })),
   ],
 };
