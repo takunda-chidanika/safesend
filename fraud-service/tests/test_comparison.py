@@ -21,10 +21,8 @@ from app.enums.decision import Decision
 from app.enums.mode import Mode
 from app.main import comparing, create_app, running
 from app.repository import postgres_comparison_reader
-from app.repository.migration_runner import migrate
-from app.repository.postgres_comparison_reader import PostgresComparisonReader
+from app.repository.postgres_comparison_reader import COUNT_DECISIONS, PostgresComparisonReader
 from app.service.impl.comparison_service_impl import ComparisonServiceImpl
-from tests.conftest import PASSWORD
 from tests.door import Door
 from tests.events import requested
 from tests.world import World, eventually
@@ -65,13 +63,6 @@ async def save(
 
 async def compare(database: asyncpg.Pool, mode: Mode = Mode.SHADOW) -> Comparison:
     return await ComparisonServiceImpl(PostgresComparisonReader(database), mode).compare()
-
-
-@pytest.fixture
-async def saved(database: asyncpg.Pool) -> asyncpg.Pool:
-    """A database with the tables of the service."""
-    await migrate(database)
-    return database
 
 
 # --- The numbers
@@ -203,7 +194,10 @@ async def test_payments_of_the_same_moment_always_come_in_the_same_order(saved: 
 # --- One snapshot
 
 
-async def test_a_payment_saved_between_the_two_queries_is_in_neither(saved: asyncpg.Pool):
+async def test_a_payment_saved_between_the_two_queries_is_in_neither(
+    saved: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(postgres_comparison_reader, "READ_SECONDS", 60)
     await save(saved, verdict(Mode.SHADOW, APPROVE, REVIEW))
 
     async def list_waits() -> bool:
@@ -215,7 +209,7 @@ async def test_a_payment_saved_between_the_two_queries_is_in_neither(saved: asyn
             # Only the second query reads this table, so the comparison stops exactly between the two.
             await other.execute("LOCK TABLE transfer_history")
             comparing_now = asyncio.create_task(compare(saved))
-            await eventually(list_waits, seconds=2)
+            await eventually(list_waits)
             await save(other, verdict(Mode.SHADOW, APPROVE, BLOCK), NOW + timedelta(seconds=1))
         during = await comparing_now
 
@@ -237,15 +231,6 @@ async def test_the_comparison_can_only_read(saved: asyncpg.Pool, monkeypatch: py
 
 
 @pytest.fixture
-async def settings(postgres_port: int, saved: asyncpg.Pool) -> Settings:
-    """Kafka does not answer here. The comparison must not need it."""
-    return Settings(
-        fraud_mode=Mode.SHADOW, db_host="127.0.0.1", db_port=postgres_port,
-        db_name=await saved.fetchval("SELECT current_database()"), db_user="postgres", db_password=PASSWORD,
-        kafka_bootstrap_servers="127.0.0.1:1")
-
-
-@pytest.fixture
 async def door(postgres_door: Door) -> AsyncIterator[Door]:
     await postgres_door.open()
     yield postgres_door
@@ -256,7 +241,7 @@ async def door(postgres_door: Door) -> AsyncIterator[Door]:
 async def test_a_slow_comparison_is_given_up_and_the_next_one_works(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ):
-    async with comparing(settings) as comparison:
+    async with comparing(settings) as (_, comparison):
         with monkeypatch.context() as patch:
             patch.setattr(postgres_comparison_reader, "COUNT_DECISIONS", SLOW_QUERY)
             async with asyncio.timeout(8):
@@ -267,7 +252,7 @@ async def test_a_slow_comparison_is_given_up_and_the_next_one_works(
 
 
 async def test_a_database_that_stops_answering_is_given_up_and_used_again_later(settings: Settings, door: Door):
-    async with comparing(replace(settings, db_port=door.port)) as comparison:
+    async with comparing(replace(settings, db_port=door.port)) as (_, comparison):
         await comparison.compare()
         door.freeze()
         # One uses the open connection, one needs a new one, and one has to wait.
@@ -275,6 +260,35 @@ async def test_a_database_that_stops_answering_is_given_up_and_used_again_later(
             results = await asyncio.gather(*(comparison.compare() for _ in range(3)), return_exceptions=True)
         assert [type(result) for result in results] == [ComparisonUnavailable] * 3
         door.unfreeze()
+        assert (await comparison.compare()).counts.total == 0
+
+
+async def test_a_database_that_stops_answering_during_the_second_query_is_given_up_in_time(
+    settings: Settings, saved: asyncpg.Pool, door: Door, monkeypatch: pytest.MonkeyPatch
+):
+    """The slowest case, because leaving the transaction waits for the database once more."""
+    # The first query uses up half of the time.
+    monkeypatch.setattr(
+        postgres_comparison_reader, "COUNT_DECISIONS",
+        f"WITH pause AS MATERIALIZED (SELECT pg_sleep(1.5)) SELECT counts.* FROM pause, ({COUNT_DECISIONS}) counts")
+
+    async def list_waits() -> bool:
+        return await saved.fetchval(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'transfer_history'::regclass AND NOT granted)")
+
+    async with comparing(replace(settings, db_port=door.port)) as (_, comparison), saved.acquire() as other:
+        async with other.transaction():
+            await other.execute("LOCK TABLE transfer_history")
+            started = time.monotonic()
+            hanging = asyncio.create_task(comparison.compare())
+            await eventually(list_waits)
+            door.freeze()
+            with pytest.raises(ComparisonUnavailable):
+                await hanging
+            # 3 seconds for reading and 2 for leaving. The gateway waits for 10, and the login check needs some too.
+            assert time.monotonic() - started < 6.5
+        door.unfreeze()
+        monkeypatch.undo()
         assert (await comparison.compare()).counts.total == 0
 
 
@@ -292,9 +306,13 @@ async def test_a_database_that_is_down_does_not_stop_the_start(settings: Setting
 
 
 async def test_payments_are_scored_while_comparisons_hang(world: World, monkeypatch: pytest.MonkeyPatch):
+    # No limit ends a comparison here, so on a slow computer they still hang when the payment is done.
+    for limit in ("READ_SECONDS", "CONNECTION_SECONDS"):
+        monkeypatch.setattr(postgres_comparison_reader, limit, 60)
+    monkeypatch.setattr("app.main.COMPARISON_QUERY_SECONDS", 60)
     settings = replace(world.settings, fraud_mode=Mode.SHADOW)
     first, second = requested(), requested()
-    async with running(settings), comparing(settings) as comparison:
+    async with running(settings), comparing(settings) as (_, comparison):
         await world.send(first)
         await world.wait_for(first)
         monkeypatch.setattr(postgres_comparison_reader, "COUNT_DECISIONS", SLOW_QUERY)
@@ -305,7 +323,7 @@ async def test_payments_are_scored_while_comparisons_hang(world: World, monkeypa
                 "SELECT count(*) = 2 FROM pg_stat_activity WHERE query = $1 AND state = 'active' "
                 "AND datname = current_database()", SLOW_QUERY)
 
-        await eventually(slow_queries, seconds=2)
+        await eventually(slow_queries)
         await world.send(second)
         await world.wait_for(second)
 
@@ -313,5 +331,6 @@ async def test_payments_are_scored_while_comparisons_hang(world: World, monkeypa
         stopping_at = time.monotonic()
     # Docker kills the container after 10 seconds, and stopping the consumer needs most of them.
     assert time.monotonic() - stopping_at < 5
-    results = await asyncio.gather(*hanging, return_exceptions=True)
-    assert [type(result) for result in results] == [ComparisonUnavailable] * 5
+    for task in hanging:
+        task.cancel()
+    await asyncio.gather(*hanging, return_exceptions=True)

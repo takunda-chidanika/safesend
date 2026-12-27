@@ -242,7 +242,9 @@ services:
       DB_USER: fraud_user
       DB_PASSWORD: ${FRAUD_DB_PASSWORD:?is required, see .env.example}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    # Not Kafka: the service keeps trying to connect to it by itself.
+      JWT_ISSUER: http://localhost:8080/auth/realms/safesend
+      JWT_KEYS_URL: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
+    # Not Kafka: the service keeps trying to connect to it by itself. Not Keycloak: it fetches the keys when needed.
     depends_on:
       postgres:
         condition: service_healthy

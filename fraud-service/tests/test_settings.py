@@ -10,12 +10,16 @@ GOOD = {
     "DB_USER": "fraud_user",
     "DB_PASSWORD": "dummy-password",
     "KAFKA_BOOTSTRAP_SERVERS": "kafka:9092",
+    "JWT_ISSUER": "http://localhost:8080/auth/realms/safesend",
+    "JWT_KEYS_URL": "http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs",
 }
 
 
 def test_reads_the_environment():
     settings = Settings.from_environment(GOOD)
 
+    assert settings.jwt_issuer == GOOD["JWT_ISSUER"]
+    assert settings.jwt_keys_url == GOOD["JWT_KEYS_URL"]
     assert (settings.db_host, settings.db_port, settings.kafka_bootstrap_servers) == ("postgres", 5432, "kafka:9092")
     # Agreed with the Compose file and contracts/.
     assert settings.requested_topic == "transfer.requested"
@@ -45,6 +49,19 @@ def test_every_setting_is_required(name: str):
 def test_refuses_a_wrong_port(port: str):
     with pytest.raises(SettingsError, match="DB_PORT"):
         Settings.from_environment({**GOOD, "DB_PORT": port})
+
+
+@pytest.mark.parametrize("name", ["JWT_ISSUER", "JWT_KEYS_URL"])
+@pytest.mark.parametrize("value", ["", " "])
+def test_refuses_an_empty_login_setting(name: str, value: str):
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_environment({**GOOD, name: value})
+
+
+@pytest.mark.parametrize("url", ["keycloak:8080/certs", "file:///etc/passwd", "http://", "http:///certs", "http://[x"])
+def test_refuses_an_address_of_the_keys_that_is_no_web_address(url: str):
+    with pytest.raises(SettingsError, match="JWT_KEYS_URL"):
+        Settings.from_environment({**GOOD, "JWT_KEYS_URL": url})
 
 
 def test_never_shows_the_password():

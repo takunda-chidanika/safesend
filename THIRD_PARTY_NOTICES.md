@@ -33,6 +33,12 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
 | FastAPI, with annotated-doc, annotated-types, AnyIO, h11, Pydantic, pydantic-core and typing-inspection | MIT | Yes, 0.168.5 and the versions in `fraud-service/requirements.txt` |
 | Uvicorn, Starlette, Click, idna (fraud service) | BSD 3-Clause | Yes, 0.58.0, 1.11.2, 8.5.1 and 3.22 |
+| PyJWT (fraud service) | MIT | Yes, 2.15.1 |
+| cryptography (fraud service) | Apache 2.0 or BSD 3-Clause | Yes, 51.0.1 |
+| OpenSSL, inside cryptography | Apache 2.0 | No, 4.1.1. The package has no licence file for it |
+| Rust libraries inside cryptography | MIT, Apache 2.0, BSD 3-Clause, Unicode 3.0 and Apache 2.0 with LLVM exception. One, `self_cell` 1.3.0, is offered under Apache 2.0 or GPL 2.0 and used under Apache 2.0 | Yes, versions in the parts list inside the package |
+| cffi, with libffi inside (fraud service) | MIT No Attribution, and MIT for libffi | cffi 2.1.1 yes. libffi no, because the package has no licence file for it |
+| pycparser (fraud service) | BSD 3-Clause | Yes, 3.12 |
 | aiokafka, asyncpg, OpenTelemetry API (fraud service) | Apache 2.0 | Yes, 0.15.0, 0.32.0 and 1.46.2 |
 | typing-extensions (fraud service) | PSF License 2.0 | Yes, 4.16.0 |
 | pytest, jsonschema, and the MIT libraries they and Testcontainers bring: attrs, charset-normalizer, iniconfig, jsonschema-specifications, pluggy, referencing, rpds-py, urllib3 (fraud tests only) | MIT | Yes, versions in `fraud-service/requirements-dev.txt` |
