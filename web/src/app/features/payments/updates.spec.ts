@@ -182,19 +182,26 @@ describe('Updates', () => {
       expectNoMore();
     });
 
-    it.each(['pointerdown', 'pointermove', 'keydown', 'touchstart', 'scroll'])(
+    it.each(['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel'])(
       'starts again at the next input: %s',
       (type) => {
         callsFor(3_600, inReview);
         expectNoMore();
-        // Not at the document itself, and scrolling does not bubble.
-        document.body.dispatchEvent(new Event(type, { bubbles: type !== 'scroll' }));
+        document.body.dispatchEvent(new Event(type, { bubbles: true }));
         answer('IN_REVIEW');
         expect(updates.stopped()).toBe(false);
         expectNextAfter(10_000);
         inReview();
       },
     );
+
+    it('does not start again when only the layout moved the page', () => {
+      callsFor(3_600, inReview);
+      document.body.dispatchEvent(new Event('scroll'));
+      document.dispatchEvent(new Event('scroll'));
+      expectNoMore();
+      expect(updates.stopped()).toBe(true);
+    });
 
     it('starts again when the tab becomes visible', () => {
       callsFor(3_600, inReview);

@@ -6,6 +6,7 @@
     <app-problem-box
       message="The last update did not work. Balances and payments may be out of date."
       canRetry
+      retryLabel="Load the list again"
       (retry)="updates.update(); title.focus()"
     />
   }

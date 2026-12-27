@@ -618,6 +618,24 @@ describe('Payments', () => {
       expect(text()).toContain('Available');
     });
 
+    it('has only one "Try again" when the list and a payment both have a problem', async () => {
+      await answer();
+      await fillIn();
+      await answer();
+      await click('Send now');
+      const post = onlyPost();
+      await refuse(post, 503);
+      loads()[0].flush(null, { status: 503, statusText: 'x' });
+      await settle();
+
+      expect(page().querySelectorAll('[role=alert]')).toHaveLength(2);
+      const names = [...page().querySelectorAll('button')].map((item) => item.textContent.trim());
+      expect(names.filter((name) => name === 'Try again')).toHaveLength(1);
+      expect(names).toContain('Load the list again');
+      await click('Try again');
+      expect(key(onlyPost())).toBe(key(post));
+    });
+
     it('keeps the old data and the form when an update fails', async () => {
       await answer([transfer('t1')]);
       await type('Amount', '12');
@@ -628,7 +646,7 @@ describe('Payments', () => {
       expect(page().querySelector('[role=alert]')?.textContent).toContain('may be out of date');
       expect(page().querySelectorAll('li')).toHaveLength(1);
       expect(input('Amount')?.value).toBe('12');
-      await click('Try again');
+      await click('Load the list again');
       await answer([transfer('t1')]);
       expect(page().querySelector('[role=alert]')).toBeNull();
     });

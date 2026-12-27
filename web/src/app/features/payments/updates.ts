@@ -12,7 +12,8 @@ const OFTEN_FOR = 30_000;
 const WATCH_FOR = 180_000;
 /** Without input for this long nobody is there, and the login must be able to end. */
 const IDLE_AFTER = 600_000;
-const INPUT = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'scroll'];
+// Not "scroll": the browser also fires it when only the layout moved the page.
+const INPUT = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel'];
 
 /**
  * Keeps accounts and payments up to date for 3 minutes after opening and after every send, and longer while a
@@ -55,7 +56,7 @@ export class Updates {
         this.lastInput = Date.now();
         this.update();
       });
-    // From the whole page, also where scrolling does not bubble.
+    // Seen here first, so nothing on the page can hide them.
     merge(...INPUT.map((type) => fromEvent(this.document, type, { capture: true, passive: true })))
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
