@@ -29,7 +29,9 @@ class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHand
             call(HttpMethod.GET, "/api/cases/{id}"), "READ_CASE",
             // Spring answers HEAD like GET, without the body.
             call(HttpMethod.HEAD, "/api/cases"), "LIST_CASES",
-            call(HttpMethod.HEAD, "/api/cases/{id}"), "READ_CASE");
+            call(HttpMethod.HEAD, "/api/cases/{id}"), "READ_CASE",
+            // With any method.
+            PathPatternRequestMatcher.withDefaults().matcher("/api/cases/{id}/resolve"), "RESOLVE_CASE");
     private static final String OTHER_ACTION = "OTHER";
     private static final String ANALYST = "analyst";
 

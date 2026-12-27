@@ -36,6 +36,17 @@ public class CaseRepository {
         return rows.findById(id).map(CaseEntity::toDomain);
     }
 
+    /** The lock lasts until the caller's transaction ends, so it refuses to run without one. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<ReviewCase> lock(UUID id) {
+        return rows.lockById(id).map(CaseEntity::toDomain);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveDecision(ReviewCase resolved) {
+        rows.findById(resolved.id()).orElseThrow().resolve(resolved.status(), resolved.decision().orElseThrow());
+    }
+
     public Optional<ReviewCase> findByTransfer(UUID transferId) {
         return rows.findByTransferId(transferId).map(CaseEntity::toDomain);
     }

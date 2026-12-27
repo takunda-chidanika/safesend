@@ -27,7 +27,7 @@ class CaseApiTest extends CaseTest {
     /** The list shows every open case, so those of other tests would be in it. */
     @BeforeEach
     void startWithoutCases() {
-        db.sql("DELETE FROM cases").update();
+        db.sql("WITH notes AS (DELETE FROM case_notes) DELETE FROM cases").update();
     }
 
     @Test
@@ -70,7 +70,8 @@ class CaseApiTest extends CaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"?status=CLOSED1000000001", "?status=open", "?status=0", "?status=", "?status=OPEN,OPEN", "",
+    @ValueSource(strings = {"?status=CLOSED1000000001", "?status=open", "?status=0", "?status=", "?status=OPEN,OPEN", "?status=OPEN&status=OPEN",
+            "?status=APPROVED", "",
             "?state=OPEN"})
     void refusesAnyOtherStatus(String query, CapturedOutput output) {
         assertProblem(get("/api/cases" + query), 400);
@@ -89,7 +90,7 @@ class CaseApiTest extends CaseTest {
         JsonNode shown = json(response);
         assertThat(shown.propertyNames()).containsExactlyInAnyOrder("id", "transferId", "senderAccountId",
                 "recipientAccountId", "amount", "currency", "score", "reasons", "decidedBy", "status", "heldSince",
-                "openedAt");
+                "openedAt", "resolvedAt", "resolvedBy", "note");
         assertThat(shown.get("amount").isString()).isTrue();
         assertThat(shown.get("amount").asString()).isEqualTo(amount);
         assertThat(json(get(LIST)).at("/cases/0/amount").asString()).isEqualTo(amount);

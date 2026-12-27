@@ -147,6 +147,20 @@ class TransferScoredListenerTest extends CaseTest {
         assertThat(read(transfer).path("heldSince").asString()).isEqualTo(OCCURRED_AT);
     }
 
+    @Test
+    void aLateRepeatDoesNotOpenADecidedCaseAgain() {
+        String event = event(transfer, "REVIEW");
+        publish(event, 5);
+        waitForACase(transfer);
+        UUID id = UUID.fromString(read(transfer).get("id").asString());
+        assertThat(resolve(id, "REJECT", "Not the customer").statusCode()).isEqualTo(200);
+
+        publish(event, 5);
+
+        waiting().untilAsserted(() -> assertThat(openings(transfer)).containsExactly("OPENED", "REPLAYED"));
+        assertThat(status(id)).isEqualTo("REJECTED");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"APPROVE", "BLOCK"})
     void leavesNoTraceOfAPaymentThatNobodyHasToReview(String decision) throws IOException {
