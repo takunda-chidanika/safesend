@@ -1,0 +1,36 @@
+import { Routes } from '@angular/router';
+import { only, toStartScreen } from './core/guards';
+import { Cases } from './features/cases/cases';
+import { LegalPage } from './features/legal/legal-page';
+import { Payments } from './features/payments/payments';
+import { Start } from './features/start/start';
+
+export const routes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    component: Start,
+    canActivate: [toStartScreen],
+    title: 'SafeSend',
+  },
+  {
+    path: 'payments',
+    component: Payments,
+    canActivate: [only('customer')],
+    title: 'Payments - SafeSend',
+  },
+  { path: 'cases', component: Cases, canActivate: [only('analyst')], title: 'Cases - SafeSend' },
+  {
+    path: 'terms',
+    component: LegalPage,
+    title: 'Terms of use - SafeSend',
+    data: { heading: 'Terms of use', file: 'terms' },
+  },
+  {
+    path: 'privacy',
+    component: LegalPage,
+    title: 'Privacy notice - SafeSend',
+    data: { heading: 'Privacy notice', file: 'privacy' },
+  },
+  { path: '**', redirectTo: '' },
+];

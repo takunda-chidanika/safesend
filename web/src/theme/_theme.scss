@@ -1,0 +1,96 @@
+@use '@angular/material' as mat;
+
+// The only place where colours are written down. Pages use the variables.
+$navy: #023448;
+$dark-navy: #022837;
+$mid-navy: #1b485a;
+$light-navy: #cfe0e7;
+$lime: #bed600;
+$white: #ffffff;
+$page: #eeeeee;
+$line: #d5dadd;
+$muted: #4a5a62;
+$error: #b3261e;
+$error-light: #fce8e6;
+// For charts only: navy and lime, changed so that both stand out on white. Always label the series too.
+// New is the new fraud check, old is the one it replaces.
+$chart-new: #00769b;
+$chart-old: #8a9c00;
+
+@mixin theme {
+  color-scheme: light;
+
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$cyan-palette,
+        theme-type: light,
+      ),
+      typography: Roboto,
+      density: 0,
+    )
+  );
+  @include mat.theme-overrides(
+    (
+      primary: $mid-navy,
+      on-primary: $white,
+      secondary: $mid-navy,
+      secondary-container: $lime,
+      on-secondary-container: $dark-navy,
+      surface: $white,
+      surface-container: $white,
+      surface-container-low: $white,
+      surface-container-high: $white,
+      on-surface: $dark-navy,
+      on-surface-variant: $muted,
+      background: $page,
+      outline: $muted,
+      outline-variant: $line,
+      error: $error,
+    )
+  );
+  @include mat.button-overrides(
+    (
+      filled-container-color: $lime,
+      filled-label-text-color: $dark-navy,
+      filled-state-layer-color: $dark-navy,
+      filled-container-shape: 6px,
+      outlined-container-shape: 6px,
+      text-container-shape: 6px,
+    )
+  );
+  @include mat.table-overrides(
+    (
+      row-item-outline-color: $line,
+    )
+  );
+  @include mat.toolbar-overrides(
+    (
+      container-background-color: $navy,
+      container-text-color: $white,
+    )
+  );
+  @include mat.sidenav-overrides(
+    (
+      container-background-color: $navy,
+      container-text-color: $white,
+      container-shape: 0,
+      content-background-color: $page,
+      content-text-color: $dark-navy,
+    )
+  );
+
+  --safesend-navy: #{$navy};
+  --safesend-dark-navy: #{$dark-navy};
+  --safesend-mid-navy: #{$mid-navy};
+  --safesend-light-navy: #{$light-navy};
+  --safesend-lime: #{$lime};
+  --safesend-white: #{$white};
+  --safesend-page: #{$page};
+  --safesend-line: #{$line};
+  --safesend-muted: #{$muted};
+  --safesend-error: #{$error};
+  --safesend-error-light: #{$error-light};
+  --safesend-chart-new: #{$chart-new};
+  --safesend-chart-old: #{$chart-old};
+}
