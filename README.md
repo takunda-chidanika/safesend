@@ -17,7 +17,7 @@ The Java versions differ on purpose, to show that each service can upgrade on it
 
 ## Start it
 
-You need Docker with Compose. The containers may use up to about 4.3 GB of memory together. First set the passwords, as the first lines of `.env.example` say. Then:
+You need Docker with Compose. The containers may use up to about 4.3 GB of memory together. First copy `.env.example` to `.env` and replace every value with your own password. Its comments say which characters need care. Then:
 
 ```bash
 docker compose up -d --build --wait
