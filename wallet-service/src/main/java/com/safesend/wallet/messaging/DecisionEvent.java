@@ -1,7 +1,13 @@
 package com.safesend.wallet.messaging;
 
 import com.safesend.wallet.domain.Money;
+import com.safesend.wallet.domain.WrongEvent;
+import com.safesend.wallet.enums.WrongEventReason;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import tools.jackson.core.JacksonException;
@@ -22,7 +28,7 @@ final class DecisionEvent {
         this.data = event.path("data");
     }
 
-    static DecisionEvent read(JsonMapper json, String type, String value) {
+    static DecisionEvent read(JsonMapper json, String type, byte[] value) {
         var decision = new DecisionEvent(parse(json, value));
         exact(decision.event, "type", any -> type);
         JsonNode version = decision.event.path("version");
@@ -30,7 +36,19 @@ final class DecisionEvent {
             throw wrong("version");
         }
         exact(decision.data, "currency", any -> Money.CURRENCY);
+        if (decision.id("senderAccountId").equals(decision.id("recipientAccountId"))) {
+            throw unreadable("The event has the same sender and recipient");
+        }
         return decision;
+    }
+
+    /** For the audit entry of a wrong event, of which this part may still be right. */
+    static Optional<UUID> findCorrelationId(JsonMapper json, byte[] value) {
+        try {
+            return Optional.of(new DecisionEvent(parse(json, value)).correlationId());
+        } catch (WrongEvent e) {
+            return Optional.empty();
+        }
     }
 
     UUID eventId() {
@@ -42,7 +60,11 @@ final class DecisionEvent {
     }
 
     Money amount() {
-        return data("amount", amount -> new Money(new BigDecimal(amount)));
+        Money amount = data("amount", text -> new Money(new BigDecimal(text)));
+        if (amount.isZero()) {
+            throw wrong("amount");
+        }
+        return amount;
     }
 
     UUID id(String field) {
@@ -53,14 +75,18 @@ final class DecisionEvent {
         return exact(data, field, reader);
     }
 
-    private static JsonNode parse(JsonMapper json, String value) {
+    /** Strict about UTF-8 too. Java would otherwise replace damaged bytes and carry on. */
+    private static JsonNode parse(JsonMapper json, byte[] value) {
         if (value == null) {
-            throw new IllegalArgumentException("The event has no value");
+            throw unreadable("The event has no value");
         }
         try {
-            return json.readTree(value);
+            return json.readTree(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(value)).toString());
+        } catch (CharacterCodingException e) {
+            throw unreadable("The event is not UTF-8");
         } catch (JacksonException e) {
-            throw new IllegalArgumentException("The event is not valid JSON");
+            // Also for JSON that is nested too deep or has too long a number, because Jackson limits both.
+            throw unreadable("The event is not valid JSON");
         }
     }
 
@@ -82,7 +108,11 @@ final class DecisionEvent {
         return value;
     }
 
-    private static IllegalArgumentException wrong(String field) {
-        return new IllegalArgumentException("The event has a missing or wrong " + field);
+    private static WrongEvent wrong(String field) {
+        return unreadable("The event has a missing or wrong " + field);
+    }
+
+    private static WrongEvent unreadable(String message) {
+        return new WrongEvent(WrongEventReason.UNREADABLE_EVENT, message);
     }
 }

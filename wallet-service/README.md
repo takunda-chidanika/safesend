@@ -63,15 +63,15 @@ The wallet reads `transfer.scored` from Kafka. The event is described in `contra
 | `BLOCK` | The reservation is released | `REJECTED` |
 | `REVIEW` | Stays reserved | `IN_REVIEW` |
 
-- A repeated event changes nothing. An event ID that was already used for another payment is an error while the payment is still `PENDING`. Another decision for a payment that is no longer `PENDING` changes nothing either.
-- An event that cannot be applied is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
+- A repeated event changes nothing. An event ID that was already used for another payment makes the event wrong while the payment is still `PENDING`. Another decision for a payment that is no longer `PENDING` changes nothing either.
+- A wrong event is set aside, see below. After any other failure the event is tried again without end.
 - While Kafka is down the wallet starts and accepts payments. It settles them when Kafka is back.
 
 The reasons are in `documentation/adr/0004-apply-each-decision-once.md`.
 
 ## Analyst decisions
 
-The wallet reads `case.resolved` from Kafka in the same way, with the same locks, checks and endless retries. The case service sends it, see `documentation/adr/0009-a-person-decides-held-payments.md`.
+The wallet reads `case.resolved` from Kafka in the same way, with the same locks, checks and rules for failures. The case service sends it, see `documentation/adr/0009-a-person-decides-held-payments.md`.
 
 | Decision | Money | Status |
 |---|---|---|
@@ -80,9 +80,25 @@ The wallet reads `case.resolved` from Kafka in the same way, with the same locks
 
 - It counts for a payment that is `PENDING` or `IN_REVIEW`. The two topics have no order between them, so an analyst's decision can arrive before fraud's. Fraud's late decision is then ignored.
 - A finished payment never changes again. Fraud still decides only about a `PENDING` payment, so a second fraud decision cannot end a wait that belongs to a person.
-- An event ID that was used before is an error while the payment is `PENDING` or `IN_REVIEW`. A true repeat would find the payment finished. Skipping the event would leave the money reserved without anyone noticing.
-- Each topic has its own six threads. A bad event in one topic does not hold back the other.
-- If Kafka deletes an analyst's decision after 7 days of failed attempts, the payment stays unfinished and its money reserved.
+- An event ID that was used before makes the event wrong while the payment is `PENDING` or `IN_REVIEW`. A true repeat would find the payment finished. Ignoring the event as a repeat would leave the money reserved without anyone noticing.
+- Each topic has its own six threads. A wrong event in one topic does not hold back the other.
+
+## Events that fail
+
+| What went wrong | What happens |
+|---|---|
+| The event itself: `UNREADABLE_EVENT`, `UNKNOWN_TRANSFER`, `DETAILS_DO_NOT_MATCH` or `EVENT_ID_REUSED` | Tried again after 1, 2 and 4 seconds, then set aside. The events behind it continue |
+| Anything else: the database or Kafka is down, a time limit, a balance that would get too large, or an unknown error | Tried again without end, after 1 second at first and 30 at most. It holds back the later events in its partition |
+
+Only the exception `WrongEvent` sets an event aside. An error that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
+
+- **Order:** the wallet writes `REFUSED` to the audit log, copies the event to `wallet.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
+- **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
+- **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
+- **The payment does not change.** Its money stays reserved until the cause is repaired and the event is run again.
+- **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content. Nobody is told, so somebody has to look.
+- While an outage lasts, act within 7 days. Kafka then deletes the waiting events.
+- If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
 
 ## Audit log
 
@@ -93,6 +109,7 @@ Every payment request adds one row to `audit_log`: accepted, replayed or refused
 - The actor of a request is the user ID from the token. Rows from before the login say `UNAUTHENTICATED`. The actor of a decision is `fraud-service`, or the analyst's user ID from the event.
 - Using or reading someone else's account or transfer is recorded as `NOT_OWNER`, and a missing role as `WRONG_ROLE`.
 - A decision and its row are saved together. One that is still being retried is only in the technical log, because nothing has been done yet.
+- An event that was set aside has the actor `wallet-service`, the action `READ_EVENT`, the outcome `REFUSED`, the reason and its position. `entity_id` is calculated from the position, because the event may have no readable ID.
 - Not in it: malformed input and requests without a valid token, which go to the technical log, and reads that are allowed or find nothing, because the screen polls them.
 - Triggers refuse changes to `audit_log` and `ledger_entries`. They stop mistakes, not an attacker with the wallet's password: `wallet_user` owns the tables, so it could remove the triggers.
 
