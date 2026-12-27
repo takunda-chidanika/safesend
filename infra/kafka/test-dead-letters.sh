@@ -111,6 +111,8 @@ position=$(grep -m 1 '^transfer.scored/' <<< "$list" | cut -d ' ' -f 1)
 one=$(letters replay wallet "$position" < /dev/null)
 same "one event is sent" "$(tail -n 1 <<< "$one")" '1 sent, 0 not confirmed.'
 same "without a yes nothing is sent" "$(letters replay wallet --all <<< no | tail -n 1)" 'Nothing was sent.'
+same "only exactly yes counts" "$(letters replay wallet --all <<< 'yes please' | tail -n 1)" 'Nothing was sent.'
+same "no answer is not a yes" "$(letters replay wallet --all < /dev/null | tail -n 1)" 'Nothing was sent.'
 all=$(letters replay wallet --all <<< yes)
 same "--all leaves out the repeat" "$(grep -o 'Repeats left out: [0-9]*' <<< "$all")" 'Repeats left out: 1'
 same "--all sends the other 10" "$(tail -n 1 <<< "$all")" '10 sent, 0 not confirmed.'
@@ -118,10 +120,44 @@ same "--all keeps the order" "$(grep '^sent' <<< "$all" | cut -d ' ' -f 2)" "$(s
 same "a position with two contents is refused" "$(letters replay cases transfer.scored/0/1 < /dev/null | cut -d : -f 1)" Refused
 same "a topic that the service does not read is refused" "$(letters replay cases case.resolved/0/0 < /dev/null)" \
   'Nothing to send: cases has set aside no usable event at case.resolved/0/0.'
-cases=$(letters replay cases --all <<< yes)
+# Another good one arrives between the question and the yes.
+{
+  for _ in {1..60}; do grep -q '^Was the cause' "$work/cases" 2> /dev/null && break; sleep 0.5; done
+  docker compose --progress quiet run --rm --no-deps -T fraud python - <<'LATE' > "$work/late" 2>&1
+import asyncio, os
+from aiokafka import AIOKafkaProducer
+
+
+async def main():
+    async with AIOKafkaProducer(bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"], acks="all") as producer:
+        await producer.send_and_wait("cases.dead-letter", b"SECRET 4", b"SECRET-KEY", headers=[
+            ("safesend-original-topic", b"transfer.scored"), ("safesend-original-partition", b"0"),
+            ("safesend-original-offset", b"3"), ("safesend-reason", b"UNREADABLE_EVENT"),
+            ("safesend-set-aside-at", b"2026-12-27T08:00:00.123Z")])
+
+
+asyncio.run(main())
+LATE
+  echo yes
+} | letters replay cases --all > "$work/cases"
+cases=$(< "$work/cases")
 same "--all leaves out the 14 that cannot be replayed" "$(head -n 1 <<< "$cases" | cut -d . -f 1)" 'Cannot be replayed: 14'
 same "--all still sends the good one behind them" "$(grep '^sent' <<< "$cases" | cut -d ' ' -f 2) $(tail -n 1 <<< "$cases")" \
   'transfer.scored/0/2 1 sent, 0 not confirmed.'
+same "what arrived after the question is there, but was not sent" "$(letters list cases | grep -c '^transfer.scored/0/3 ')" 1
+
+echo "== Lost output"
+# A docker command that loses the last line of what a container printed, or all of it.
+real=$(command -v docker)
+mkdir "$work/bin"
+printf '#!/bin/sh\nif [ "$1" = logs ]; then "%s" "$@" | sed "$LOSE"; else exec "%s" "$@"; fi\n' "$real" "$real" > "$work/bin/docker"
+chmod +x "$work/bin/docker"
+for lose in '$d' d; do
+  lost=$(PATH="$work/bin:$PATH" LOSE=$lose letters list wallet)
+  code=$?
+  same "missing output is an error (sed $lose)" "$code $(grep -c '^ERROR: the output is incomplete' <<< "$lost")" '1 1'
+done
+same "no container is left" "$(docker ps -aq --filter name=safesend-dead-letters- --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ''
 
 echo "== Bytes"
 # Read by Kafka's own Java tool and not by the library that sent them. BytesDeserializer shows unusual bytes as codes.
