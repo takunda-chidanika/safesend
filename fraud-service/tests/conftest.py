@@ -13,10 +13,13 @@ from testcontainers.core.container import DockerContainer
 
 from app.config.settings import Settings
 from app.enums.mode import Mode
+from app.repository.migration_runner import migrate
 from tests.door import Door
 from tests.world import PARTITIONS, World
 
 PASSWORD = "dummy-test-password"
+# Nothing listens there. A test that needs keys starts its own server.
+LOGIN = {"jwt_issuer": "http://localhost:8080/auth/realms/safesend", "jwt_keys_url": "http://127.0.0.1:1/certs"}
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,22 @@ async def database(postgres_port: int) -> AsyncIterator[asyncpg.Pool]:
 
 
 @pytest.fixture
+async def saved(database: asyncpg.Pool) -> asyncpg.Pool:
+    """A database with the tables of the service."""
+    await migrate(database)
+    return database
+
+
+@pytest.fixture
+async def settings(postgres_port: int, saved: asyncpg.Pool) -> Settings:
+    """Kafka does not answer here. The comparison must not need it."""
+    return Settings(
+        fraud_mode=Mode.SHADOW, db_host="127.0.0.1", db_port=postgres_port,
+        db_name=await saved.fetchval("SELECT current_database()"), db_user="postgres", db_password=PASSWORD,
+        kafka_bootstrap_servers="127.0.0.1:1", **LOGIN)
+
+
+@pytest.fixture
 async def world(postgres_port: int, kafka_ports: KafkaPorts, database: asyncpg.Pool) -> AsyncIterator[World]:
     """Topics, a consumer group and a database that no other test uses."""
     unique = uuid4().hex
@@ -113,7 +132,7 @@ async def world(postgres_port: int, kafka_ports: KafkaPorts, database: asyncpg.P
     settings = Settings(
         fraud_mode=Mode.LEGACY,
         db_host="127.0.0.1", db_port=postgres_port, db_name=await database.fetchval("SELECT current_database()"),
-        db_user="postgres", db_password=PASSWORD, kafka_bootstrap_servers=kafka,
+        db_user="postgres", db_password=PASSWORD, kafka_bootstrap_servers=kafka, **LOGIN,
         requested_topic=f"requested-{unique}", scored_topic=f"scored-{unique}",
         dead_letter_topic=f"dead-letter-{unique}", consumer_group=f"group-{unique}",
     )

@@ -15,8 +15,11 @@ from app.domain.verdict import Verdict
 from app.enums.mode import Mode
 from app.enums.refusal_reason import RefusalReason
 from app.repository import migration_runner
+from app.repository.postgres_comparison_reader import NEWEST_DISAGREEMENTS
 from app.repository.postgres_decision_store import PostgresDecisionStore
 from app.repository.postgres_refused_event_log import PostgresRefusedEventLog
+from tests.conftest import PASSWORD
+from tests.world import eventually
 
 
 def a_request(amount: str = "5000.00") -> ScoreRequest:
@@ -33,7 +36,8 @@ async def test_services_that_start_together_apply_each_migration_once(database: 
     await migration_runner.migrate(database)
 
     applied = await database.fetch("SELECT version FROM schema_migrations")
-    assert [row["version"] for row in applied] == ["001_create_tables", "002_new_rules", "003_refused_events"]
+    assert [row["version"] for row in applied] == [
+        "001_create_tables", "002_new_rules", "003_refused_events", "004_comparison"]
 
 
 async def test_a_failed_migration_leaves_nothing_behind(
@@ -48,6 +52,20 @@ async def test_a_failed_migration_leaves_nothing_behind(
 
     assert await database.fetchval("SELECT to_regclass('good') IS NOT NULL AND to_regclass('half') IS NULL")
     assert await database.fetchval("SELECT string_agg(version, ',') FROM schema_migrations") == "001_good"
+
+
+async def test_a_migration_may_take_longer_than_a_normal_query(
+    database: asyncpg.Pool, postgres_port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Otherwise the start would give up and begin again, without end, once a table is large enough."""
+    (tmp_path / "001_slow.sql").write_text("SELECT pg_sleep(1);")
+    monkeypatch.setattr(migration_runner, "MIGRATIONS", tmp_path)
+    name = await database.fetchval("SELECT current_database()")
+    async with asyncpg.create_pool(host="127.0.0.1", port=postgres_port, user="postgres", password=PASSWORD,
+                                   database=name, min_size=0, command_timeout=0.5) as impatient:
+        await migration_runner.migrate(impatient)
+
+    assert await database.fetchval("SELECT version FROM schema_migrations") == "001_slow"
 
 
 async def test_saves_the_decision_the_history_and_the_audit_entry(database: asyncpg.Pool):
@@ -296,3 +314,98 @@ async def test_only_a_refused_event_has_a_position(database: asyncpg.Pool):
         with pytest.raises(asyncpg.CheckViolationError):
             await insert(*row)
             pytest.fail(f"The database accepted: {row}")
+
+
+# --- Migration 004, and the entries of refused comparisons
+
+
+async def insert_reading(
+    database: asyncpg.Pool, action: str, outcome: str, reason: str | None, position: str | None
+) -> None:
+    await database.execute(
+        "INSERT INTO audit_log (occurred_at, actor, action, entity_type, entity_id, outcome, reason_code, "
+        "correlation_id, event_position) VALUES (now(), 'a', $1, 'USER', gen_random_uuid(), $2, $3, "
+        "gen_random_uuid(), $4)", action, outcome, reason, position)
+
+
+async def test_a_refused_comparison_has_a_reason_and_no_position(database: asyncpg.Pool):
+    await migration_runner.migrate(database)
+
+    # Twice, because the same person can be refused more than once.
+    for _ in range(2):
+        await insert_reading(database, "READ_COMPARISON", "REFUSED", "WRONG_ROLE", None)
+    for row in [
+        ("READ_COMPARISON", "REFUSED", None, None),
+        ("READ_COMPARISON", "REFUSED", "WRONG_ROLE", "t/0/1"),
+        ("READ_COMPARISON", "APPROVE", None, None),
+        ("READ_COMPARISON", "APPROVE", None, "t/0/1"),
+        ("READ_COMPARISON", "REPUBLISHED", None, None),
+        ("READ_OTHER", "REFUSED", "WRONG_ROLE", None),
+    ]:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await insert_reading(database, *row)
+            pytest.fail(f"The database accepted: {row}")
+
+
+async def test_migration_004_changes_no_row_and_the_version_before_can_still_write(
+    database: asyncpg.Pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    await migrate_only(["001_create_tables.sql", "002_new_rules.sql", "003_refused_events.sql"],
+                       database, tmp_path, monkeypatch)
+
+    async def write_as_before(offset: int) -> None:
+        for row in GOOD_DECISIONS.values():
+            await insert_decision(database, row)
+        await save(database, a_request())
+        await PostgresRefusedEventLog(database).add_if_new(a_refused_event(offset))
+
+    async def rows() -> list[list[asyncpg.Record]]:
+        return [await database.fetch(f"SELECT * FROM {table} ORDER BY 1")
+                for table in ("decisions", "transfer_history", "audit_log")]
+
+    await write_as_before(offset=1)
+    before = await rows()
+
+    # Two new services start at once.
+    await asyncio.gather(*(migration_runner.migrate(database) for _ in range(2)))
+
+    assert await rows() == before
+    await write_as_before(offset=2)
+
+
+async def test_migration_004_waits_for_a_payment_that_is_being_saved(
+    database: asyncpg.Pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Both take the tables in the same order. The other way round, each would wait for the other."""
+    await migrate_only(["001_create_tables.sql", "002_new_rules.sql", "003_refused_events.sql"],
+                       database, tmp_path, monkeypatch)
+
+    async def migration_waits() -> bool:
+        return await database.fetchval("SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'decisions'::regclass "
+                                       "AND NOT granted)")
+
+    async with database.acquire() as scoring, scoring.transaction():
+        await scoring.execute(
+            "INSERT INTO decisions (transfer_id, old_decision, final_decision, decided_by, mode, event, decided_at) "
+            "VALUES (gen_random_uuid(), 'APPROVE', 'APPROVE', 'OLD', 'LEGACY', 'event', now())")
+        migrating = asyncio.create_task(migration_runner.migrate(database))
+        await eventually(migration_waits, seconds=5)
+        await scoring.execute(
+            "INSERT INTO audit_log (occurred_at, actor, action, entity_type, entity_id, outcome, correlation_id) "
+            "VALUES (now(), 'fraud-service', 'SCORE_TRANSFER', 'TRANSFER', gen_random_uuid(), 'APPROVE', "
+            "gen_random_uuid())")
+    await migrating
+
+    assert await database.fetchval("SELECT count(*) FROM audit_log") == 1
+
+
+async def test_the_newest_differences_come_from_the_index(database: asyncpg.Pool):
+    await migration_runner.migrate(database)
+    async with database.acquire() as connection, connection.transaction():
+        # PostgreSQL reads a small table without an index, so this asks whether it could use one.
+        await connection.execute("SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off")
+        plan = await connection.fetch("EXPLAIN " + NEWEST_DISAGREEMENTS.replace("$1", "101"))
+
+    text = "\n".join(row[0] for row in plan)
+    assert "decisions_that_differ" in text
+    assert "Sort" not in text

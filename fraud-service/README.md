@@ -41,6 +41,34 @@ The reasons are in `documentation/adr/0008-three-fraud-modes.md`.
 - **Past payments** are those that fraud itself approved. The 10 minutes and the 24 hours count every attempt.
 - Time is the time of the event, not the clock.
 
+## Comparing the old and the new rules
+
+`app/service/comparison_service.py` works out how often both sets of rules agree, and lists the newest 100 payments where they differ. `GET /api/fraud/comparison` answers with it, for analysts only.
+
+- **Compared** are the old decision and the new rules' **own** decision, before the safeguard. Otherwise the safeguard would hide the payments that the new rules alone would approve. `BLOCK` against `REVIEW` is a difference too.
+- **Not compared**, but counted: payments decided in `LEGACY`, and those where the new rules failed.
+- **One moment:** the numbers and the list are read in one `REPEATABLE READ` transaction. Otherwise a payment saved between the two queries would be in the list but not in the numbers.
+- **Scoring does not wait for it:** a comparison uses two database connections of its own and gives up after 3 seconds, or 5 if PostgreSQL stops answering. Both still share one PostgreSQL.
+- It contains no account or payment IDs, and reading it is not in the audit log.
+- It counts every payment each time, so it gets slower as they add up. With very many it would always give up.
+
+## Who may read the comparison
+
+Each call needs an access token from Keycloak. PyJWT checks it, and we have no token code of our own: signature `RS256`, issuer, audience `safesend-api` and expiry. The user ID must be a UUID, and the role `analyst` without `customer`.
+
+| Answer | When |
+|---|---|
+| `401` | No valid token. The answer does not say what is wrong with it |
+| `403` | Wrong role, or both roles. This is in the audit log |
+| `503` | Keycloak's keys or the database cannot be reached, or a refusal could not be recorded |
+
+- **Keycloak's keys** are kept, and fetched again after 5 minutes or for an unknown key name, but at most once every 5 seconds. So a new key can be refused for up to 5 seconds.
+- **While Keycloak is down**, known keys stay in use for up to 55 minutes. Without keys nobody gets in.
+- **Scoring does not wait for Keycloak.** One thread of its own fetches the keys.
+- `/health` and the description `/openapi.json` need no login, as in the other services. FastAPI's pages `/docs` and `/redoc` are off, because they load scripts from the internet. Every other address answers `404`.
+
+The reasons are in `documentation/adr/0013-comparing-the-fraud-rules.md`.
+
 ## What happens to each event
 
 1. Check it against the contract.
@@ -94,6 +122,7 @@ Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with 
 - A decision and its row are saved together, so neither exists without the other.
 - The `REPUBLISHED` row is written after publishing. If it cannot be written, the event is tried again.
 - An event that is set aside adds `REFUSED` with the action `READ_EVENT` and the reason. `event_position` holds its place, for example `transfer.requested/3/17`, and is unique.
+- A person who may not read the comparison adds `REFUSED` with the action `READ_COMPARISON`, their own ID and `WRONG_ROLE` or `CONFLICTING_ROLES`.
 - An event that is still being retried is only in the technical log, because nothing has been done yet.
 - Triggers refuse changes. They stop mistakes, not an attacker with the service's password: `fraud_user` owns the table, so it could remove the triggers.
 
@@ -101,7 +130,9 @@ Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with 
 
 All are required, except `DB_PORT`, which is 5432 without a value.
 
-`FRAUD_MODE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`
+`FRAUD_MODE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_ISSUER`, `JWT_KEYS_URL`
+
+`JWT_ISSUER` is the name inside every token and is only compared. `JWT_KEYS_URL` is where the public keys are fetched. ADR 0006 explains why these are two addresses.
 
 ## Folders
 
@@ -109,7 +140,8 @@ The same as in the Java services. Start reading at `app/service/impl/score_trans
 
 | Folder | Holds |
 |---|---|
-| `controller/` | `/health` |
+| `controller/`, `dto/`, `exception/` | `/health` and `/api/fraud/comparison`, the JSON, and the error answers |
+| `client/` | Fetching Keycloak's keys, and checking tokens with them |
 | `service/` | Interfaces, written as `typing.Protocol`, with the implementation in `impl/` |
 | `domain/`, `enums/` | The old rule, the new rules, money and transfers, in plain Python |
 | `repository/` | PostgreSQL, and the SQL files in `migrations/` |
