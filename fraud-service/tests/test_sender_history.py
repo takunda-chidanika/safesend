@@ -97,8 +97,10 @@ MOMENT = timedelta(microseconds=1)
 @pytest.mark.parametrize(
     ("ago", "counts"),
     [(timedelta(minutes=9, seconds=59), 1), (timedelta(minutes=10) - MOMENT, 1), (timedelta(minutes=10), 0),
-     (timedelta(minutes=10) + MOMENT, 0), (timedelta(seconds=-2), 1)],
-    ids=["9:59", "just inside", "exactly 10 minutes", "just outside", "a clock that is ahead"],
+     (timedelta(minutes=10) + MOMENT, 0), (timedelta(seconds=-2), 1), (-timedelta(minutes=5), 1),
+     (-timedelta(minutes=5) - MOMENT, 0), (-timedelta(days=365), 0)],
+    ids=["9:59", "just inside", "exactly 10 minutes", "just outside", "a clock that is ahead", "5 minutes ahead",
+         "more than 5 minutes ahead", "far in the future"],
 )
 async def test_the_10_minutes(connection: asyncpg.Connection, ago: timedelta, counts: int):
     await paid(connection, ago=ago)
@@ -109,8 +111,10 @@ async def test_the_10_minutes(connection: asyncpg.Connection, ago: timedelta, co
 @pytest.mark.parametrize(
     ("ago", "counts"),
     [(timedelta(hours=23, minutes=59, seconds=59), 1), (timedelta(hours=24) - MOMENT, 1), (timedelta(hours=24), 0),
-     (timedelta(hours=24) + MOMENT, 0), (timedelta(seconds=-2), 1)],
-    ids=["23:59:59", "just inside", "exactly 24 hours", "just outside", "a clock that is ahead"],
+     (timedelta(hours=24) + MOMENT, 0), (timedelta(seconds=-2), 1), (-timedelta(minutes=5), 1),
+     (-timedelta(minutes=5) - MOMENT, 0), (-timedelta(days=365), 0)],
+    ids=["23:59:59", "just inside", "exactly 24 hours", "just outside", "a clock that is ahead", "5 minutes ahead",
+         "more than 5 minutes ahead", "far in the future"],
 )
 async def test_the_24_hours(connection: asyncpg.Connection, ago: timedelta, counts: int):
     await paid(connection, ago=ago, amount="4600.00")
@@ -153,7 +157,7 @@ async def test_a_sender_with_many_rows_is_found_through_the_index(connection: as
 
     plan = await connection.fetch(
         "EXPLAIN ANALYZE " + sender_history_reader.READ_HISTORY, SENDER, RECIPIENT, NOW - timedelta(minutes=10),
-        NOW - timedelta(hours=24), Decimal("4500.00"), Decimal("4999.99"))
+        NOW - timedelta(hours=24), NOW + timedelta(minutes=5), Decimal("4500.00"), Decimal("4999.99"))
     text = "\n".join(row[0] for row in plan)
 
     assert "transfer_history_by_sender" in text

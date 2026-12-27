@@ -188,7 +188,7 @@ async def test_shadow_keeps_the_old_decision_when_the_history_cannot_be_read(
     bank: Bank, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, query: str
 ):
     monkeypatch.setattr(READ_HISTORY, f"{query} WHERE $1::uuid <> $2::uuid AND $3::timestamptz > $4::timestamptz"
-                                      " AND $5::numeric < $6::numeric")
+                                      " AND $5::timestamptz > $4::timestamptz AND $6::numeric < $7::numeric")
     monkeypatch.setattr(SHADOW_SECONDS, 0.5)
 
     async with asyncio.timeout(5):
@@ -219,6 +219,28 @@ async def test_shadow_survives_a_new_result_that_the_database_refuses(
     event = await bank.pay(Mode.SHADOW, uuid4(), "5000.00")
 
     await assert_only_the_old_result(bank, event, caplog)
+
+
+async def test_shadow_uses_the_first_decision_when_the_time_is_up_just_after_it_was_saved(
+    bank: Bank, monkeypatch: pytest.MonkeyPatch
+):
+    save = PostgresDecisionStore.add_if_new_from_history
+
+    async def saves_but_answers_too_late(*args: Any) -> None:
+        assert await save(*args) is not None
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(PostgresDecisionStore, "add_if_new_from_history", saves_but_answers_too_late)
+    monkeypatch.setattr(SHADOW_SECONDS, 0.5)
+
+    # pay() also checks that exactly one event was published.
+    event = await bank.pay(Mode.SHADOW, uuid4(), "5000.00")
+
+    [row] = await bank.database.fetch("SELECT * FROM decisions")
+    assert (row["new_failed"], row["new_decision"], row["new_reasons"]) == (
+        False, "REVIEW", ["NEW_RECIPIENT", "NEW_ACCOUNT_LARGE"])
+    assert json.loads(row["event"]) == event
+    assert [entry for entry, _ in await audit(bank, event)] == ["REVIEW", "REPUBLISHED"]
 
 
 async def test_shadow_logs_the_kind_of_error_without_its_content(
@@ -370,6 +392,19 @@ async def test_payments_that_waited_during_an_outage_are_scored_by_their_own_tim
               for number in range(20)]
 
     assert all("HIGH_VELOCITY" not in event["data"]["reasons"] for event in events)
+
+
+@pytest.mark.parametrize("time", ["0001-01-01T00:05:00Z", "9999-12-31T23:59:59.999999999Z"])
+async def test_live_scores_an_event_at_the_edge_of_the_calendar(bank: Bank, time: str):
+    """The contract accepts these times, so they must not be tried again forever."""
+    sender = str(uuid4())
+    requests = [read_requested_event(encode(requested(amount="4600.00", senderAccountId=sender, occurredAt=time)))
+                for _ in range(3)]
+
+    events = [await bank.score(Mode.LIVE, request) for request in requests]
+
+    # The earlier two are at the same moment, so they count in the 24 hours of the third.
+    assert ["JUST_UNDER_LIMIT" in event["data"]["reasons"] for event in events] == [False, False, True]
 
 
 async def test_a_fast_series_long_ago_is_still_a_fast_series(bank: Bank):

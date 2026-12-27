@@ -13,6 +13,8 @@ from app.enums.reason import Reason
 VELOCITY_WINDOW = timedelta(minutes=10)
 VELOCITY_ATTEMPTS = 6
 NEAR_LIMIT_WINDOW = timedelta(hours=24)
+# How far the clock of one wallet may be ahead of another. An attempt dated later than this does not count.
+CLOCK_DIFFERENCE = timedelta(minutes=5)
 NEAR_LIMIT_ATTEMPTS = 3
 NEAR_LIMIT_LOWEST = Decimal("4500.00")
 NEAR_LIMIT_HIGHEST = Decimal("4999.99")

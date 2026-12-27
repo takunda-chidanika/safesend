@@ -26,7 +26,7 @@ A payment that already has a decision keeps it, whatever the mode is now. A repe
 
 - **A past payment** is one whose final fraud decision was `APPROVE`, whoever decided. This is used for the number of past payments, the average and the known recipient. Otherwise a blocked payment would make its own recipient look familiar.
 - **Every attempt** counts for the 10 minutes and the 24 hours, including the current one. A payment exactly 10 minutes old no longer counts.
-- **Time comes from the event**, not from the clock. Payments that waited during an outage would otherwise look like a fast series. A saved payment with a slightly later time still counts, because the clocks of two wallets can differ.
+- **Time comes from the event**, not from the clock. Payments that waited during an outage would otherwise look like a fast series. A saved payment dated up to 5 minutes later still counts, because the clocks of two wallets can differ. One dated later than that does not, or a single wrong date far in the future would count in every window until then.
 
 **The audit log** keeps all reasons of a decision in `reason_code`, separated by commas. The table is insert-only, so its rows should not be converted, and an old row with one code already has this form.
 
@@ -34,7 +34,7 @@ A payment that already has a decision keeps it, whatever the mode is now. A repe
 
 - An analyst's approval does not count as a past payment yet, because fraud does not hear about it. A recipient whose payments are always reviewed stays new.
 - In `SHADOW` the old rule still approves payments that the new rules would stop, and those change the sender's average. So the results of `SHADOW` and `LIVE` can differ for the same payments.
-- In `SHADOW` a slow new rule makes each payment wait up to 3 seconds. The outcome is the same, but later payments in that partition wait too.
+- In `SHADOW` slow new rules delay every payment of that service instance, not only those in the same partition, because it handles one payment at a time. If each attempt uses its full 3 seconds, that leaves about 20 payments a minute. The outcomes stay the same, but the others wait longer. Going back to `LEGACY` ends it.
 - `LEGACY`, and `SHADOW` after a failure, save without the sender lock. While services in different modes run side by side, a service in `LIVE` can miss a payment that is being saved at that moment.
 - Each payment reads all earlier payments of its sender. An index finds them, but a sender with a very long history costs more.
 
