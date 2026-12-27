@@ -9,12 +9,15 @@ ALTER TABLE cases
         (status = 'OPEN') = (resolved_at IS NULL) AND (status = 'OPEN') = (resolved_by IS NULL)),
     ADD CONSTRAINT one_decision UNIQUE (id, resolved_by, resolved_at);
 
--- Free text about a customer, so it is in no other table.
+-- Free text about a customer, so it is in no other table. A note cannot be deleted without its case, because a decision
+-- without its reason proves nothing. To remove one, delete both in one transaction.
 CREATE TABLE case_notes (
     case_id    uuid PRIMARY KEY,
     author     uuid NOT NULL,
     created_at timestamptz NOT NULL,
-    text       varchar(500) NOT NULL CHECK (text <> ''),
+    text       varchar(500) NOT NULL,
+    -- At least one character that is not a space, a control character or otherwise invisible. CaseNote is stricter.
+    CONSTRAINT note_shows_something CHECK (text ~ '[^\u0001-\u0020\u007F-\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0]'),
     CONSTRAINT one_note UNIQUE (case_id, author, created_at),
     CONSTRAINT note_belongs_to_a_decision FOREIGN KEY (case_id, author, created_at)
         REFERENCES cases (id, resolved_by, resolved_at) DEFERRABLE INITIALLY DEFERRED

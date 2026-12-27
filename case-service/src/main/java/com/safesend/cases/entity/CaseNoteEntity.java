@@ -26,6 +26,7 @@ public class CaseNoteEntity {
         this.text = note.text();
     }
 
+    /** As it is. The rules for new notes may have changed since it was written. */
     public CaseNote toDomain() {
         return new CaseNote(text);
     }
