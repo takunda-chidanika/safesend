@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { only, toStartScreen } from './core/guards';
+import { askBeforeLeaving, CasePage } from './features/cases/case-page';
 import { Cases } from './features/cases/cases';
 import { LegalPage } from './features/legal/legal-page';
 import { Payments } from './features/payments/payments';
@@ -20,6 +21,13 @@ export const routes: Routes = [
     title: 'Payments - SafeSend',
   },
   { path: 'cases', component: Cases, canActivate: [only('analyst')], title: 'Cases - SafeSend' },
+  {
+    path: 'cases/:id',
+    component: CasePage,
+    canActivate: [only('analyst')],
+    canDeactivate: [askBeforeLeaving],
+    title: 'Case - SafeSend',
+  },
   {
     path: 'terms',
     component: LegalPage,
