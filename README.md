@@ -4,7 +4,7 @@ A payments demo that checks every transfer for fraud before the money moves. The
 
 ![System design](documentation/system-design.png)
 
-| Part | Planned stack |
+| Part | Built with |
 |---|---|
 | Wallet service | Java 25, Spring Boot |
 | API gateway | Java 21, Spring Cloud Gateway |
@@ -14,6 +14,8 @@ A payments demo that checks every transfer for fraud before the money moves. The
 | Platform | Kafka, PostgreSQL, Keycloak, NGINX, Docker Compose |
 
 The Java versions differ on purpose, to show that each service can upgrade on its own. See `documentation/adr/0002-java-version-per-service.md`.
+
+**Not built yet:** the screen that compares the old fraud rules with the new ones, the AI summary of a held payment, and a second wallet.
 
 ## Start it
 
@@ -25,6 +27,27 @@ docker compose exec -T postgres psql -U wallet_user -d wallet_db < infra/seed/wa
 ```
 
 The second command adds two demo customers with 10000.00 each. It is safe to run twice.
+
+Then open `http://localhost:8080`.
+
+## Try it in the browser
+
+| Log in as | With the password that you set as | What this person sees |
+|---|---|---|
+| `customer1`, `customer2` | `DEMO_CUSTOMER_PASSWORD` | Their own balance, a form to send money, and the payments they sent and received |
+| `analyst1` | `DEMO_ANALYST_PASSWORD` | The payments that wait for a person, why they are held, and the decision |
+
+The browser remembers one login at a time. To see several people at once, use a private window or a second browser.
+
+1. Log in as `customer1` and send 6000.00 to account `1000000002`. A payment of 5000.00 or more is held, so it soon says "Being checked by a person", and the money is reserved. `customer2` sees nothing of it yet.
+2. Log in as `analyst1`, open the case and approve it with a note. A decision is final.
+3. `customer1` sees "Completed" and `customer2` sees the money arrive. If the page says that updates have stopped, press "Refresh".
+
+A smaller payment, such as 100.00, is normally completed by itself in a few seconds. If the answer to a payment gets lost, the page says that it does not know the result. "Try again" is then safe, because it sends the same payment with the same key, and the wallet moves the money only once.
+
+`bash infra/demo/story.sh` plays this story by itself in a real browser, see [Check it](#check-it).
+
+## After an update
 
 After an update of the code, run these two:
 
@@ -46,7 +69,7 @@ Then add the demo customers again with the `psql` command above. A new installat
 
 **Once, if you started SafeSend before it had a web app**, import the login settings again with the three commands in `infra/keycloak/README.md`. Until then the login page keeps its old look, and logging out can end on an error page. Everyone must log in again. Payments and cases stay.
 
-Then open `http://localhost:8080`. `customer1` and `customer2` log in with the password that you set as `DEMO_CUSTOMER_PASSWORD`, and `analyst1` with `DEMO_ANALYST_PASSWORD`.
+## Choose the fraud rules
 
 To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run `docker compose up -d --build --wait` again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running.
 
@@ -90,9 +113,9 @@ printf 'Authorization: Bearer %s' "$TOKEN" | curl -i http://localhost:8080/api/t
 
 The answer is `202`, and `X-Served-By` names the gateway. The token lasts 5 minutes. After a `502`, a `504` or no answer, repeat **only the last command**. It uses the same `KEY`, so the payment is not made twice. If the token has expired, get a new one first, but keep the `KEY`.
 
-## Decide about a held payment
+## Decide about a held payment with curl
 
-A payment of 5000.00 or more waits for an analyst, with the money reserved. To try it, send the payment above with a new `KEY` and the amount `5000.00`. Then log in as `analyst1`, with the password that you set as `DEMO_ANALYST_PASSWORD`:
+A payment of 5000.00 or more waits for an analyst, with the money reserved. To try it with `curl`, send the payment above with a new `KEY` and the amount `5000.00`. Then log in as `analyst1`, with the password that you set as `DEMO_ANALYST_PASSWORD`:
 
 ```bash
 read -rsp 'Password of analyst1: ' PASSWORD; echo
@@ -132,7 +155,29 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 
 ## Check it
 
-`bash infra/demo/smoke.sh` checks the whole route on a fresh database, and `bash infra/check_platform.sh` checks the platform.
+| Command | What it checks | Customer 1 pays |
+|---|---|---|
+| `bash infra/demo/smoke.sh` | The whole route through the API, the audit logs and the service logs | 5100.00 |
+| `bash infra/demo/story.sh` | The story above in a real browser, also a lost answer, logging out, and both balances to the cent | Up to 6030.00 |
+| `bash infra/check_platform.sh` | The platform: databases, topics, login settings and networks | Nothing |
+
+`story.sh` needs `curl`, Node 24.24.0 and, once, its test library and browser:
+
+```bash
+(cd infra/demo/browser && npm ci && npx playwright install --no-shell chromium)
+```
+
+**Customer 1 starts with 10000.00. That is enough for one run of `smoke.sh` or one of `story.sh`, but not for both.** With too little money, each says so and sends nothing. To run one again, start with a fresh database. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
+
+```bash
+docker compose down -v
+docker compose up -d --build --wait
+docker compose exec -T postgres psql -U wallet_user -d wallet_db < infra/seed/wallet.sql
+```
+
+To go on without deleting anything, log in as `customer2` and send money back to account `1000000001`. From 5000.00, an analyst must approve that too.
+
+If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and reject it, and the money is available again. In `infra/demo/browser/test-results/` it leaves screenshots, never of the login page. Amounts and account endings of the demo can be in them, but no password and no token. The next run deletes them. CI does not run `smoke.sh` or `story.sh` yet.
 
 ## Events that were set aside
 

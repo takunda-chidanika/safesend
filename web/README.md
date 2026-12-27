@@ -23,6 +23,7 @@ The build copies the terms and the privacy notice from `../legal`. Set `LEGAL_DI
 
 - Write tests. They replace Keycloak with `FakeKeycloak` in `src/testing/fake-keycloak.ts`.
 - To see it in the browser, build it into SafeSend's load balancer and open `http://localhost:8080`.
+- After a change to a text or a button, also run `bash infra/demo/story.sh` from the root of the repository. It plays the whole story in a real browser, and finds most things by the words on the page.
 
 ## Login and tokens
 
