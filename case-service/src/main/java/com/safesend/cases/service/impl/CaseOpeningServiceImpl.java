@@ -4,7 +4,9 @@ import com.safesend.cases.domain.AuditEntry;
 import com.safesend.cases.domain.HeldPayment;
 import com.safesend.cases.domain.ReviewCase;
 import com.safesend.cases.domain.ReviewRequest;
+import com.safesend.cases.domain.WrongEvent;
 import com.safesend.cases.enums.AuditOutcome;
+import com.safesend.cases.enums.WrongEventReason;
 import com.safesend.cases.repository.AuditLogRepository;
 import com.safesend.cases.repository.CaseRepository;
 import com.safesend.cases.repository.ProcessedEventRepository;
@@ -50,7 +52,7 @@ class CaseOpeningServiceImpl implements CaseOpeningService {
     private AuditOutcome openOnce(ReviewRequest request) {
         UUID transferId = request.payment().transferId();
         if (!processedEvents.remember(request.eventId(), transferId).equals(transferId)) {
-            throw new IllegalStateException("The event ID was already used for another transfer");
+            throw new WrongEvent(WrongEventReason.EVENT_ID_REUSED, "The event ID was already used for another transfer");
         }
         ReviewCase opened = ReviewCase.open(request, Instant.now());
         boolean first = cases.addIfFirst(opened);
@@ -61,8 +63,14 @@ class CaseOpeningServiceImpl implements CaseOpeningService {
         return outcome;
     }
 
+    /** A case that is missing or cannot be read is this service's own fault, not the event's. So no WrongEvent then. */
     private ReviewCase existingCase(HeldPayment payment) {
-        return cases.findByTransfer(payment.transferId()).filter(existing -> existing.payment().hasSameDetailsAs(payment))
-                .orElseThrow(() -> new IllegalStateException("The transfer already has a case with other details"));
+        ReviewCase existing = cases.findByTransfer(payment.transferId())
+                .orElseThrow(() -> new IllegalStateException("The transfer has a case that cannot be found"));
+        if (!existing.payment().hasSameDetailsAs(payment)) {
+            throw new WrongEvent(WrongEventReason.DETAILS_DO_NOT_MATCH,
+                    "The transfer already has a case with other details");
+        }
+        return existing;
     }
 }

@@ -1,53 +1,46 @@
 package com.safesend.cases.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
-import com.safesend.cases.CaseTest;
 import com.safesend.cases.TestKeycloak;
+import com.safesend.cases.domain.WrongEvent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.apache.kafka.clients.admin.Admin;
-import org.apache.kafka.clients.admin.RecordsToDelete;
+import java.util.stream.Stream;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.common.TopicPartition;
-import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.JsonNode;
 
-@ExtendWith(OutputCaptureExtension.class)
-class TransferScoredListenerTest extends CaseTest {
+class TransferScoredListenerTest extends EventTest {
 
     private static final Path CONTRACTS = Path.of("../contracts");
-    /** Occur nowhere else, so that a leak into the log can be seen. One word, because Jackson's errors repeat words. */
-    private static final String AMOUNT = "7777.77";
     private static final String OCCURRED_AT = "2026-12-27T08:00:01Z";
-    private static final String SECRET = "contentOfTheEvent";
-    private static final AtomicInteger NEXT_PARTITION = new AtomicInteger();
 
     @Autowired
     private KafkaTemplate<String, String> kafka;
 
+    @Autowired
+    private TransferScoredListener listener;
+
     private final UUID transfer = UUID.randomUUID();
-    private final UUID sender = UUID.randomUUID();
-    private final UUID recipient = UUID.randomUUID();
 
     @Test
     void acceptsTheContractsExampleWithFieldsAndReasonsItDoesNotKnow() throws IOException {
@@ -73,7 +66,7 @@ class TransferScoredListenerTest extends CaseTest {
 
     @Test
     void theOldRuleHasNoScore() throws IOException {
-        String event = event(transfer, "REVIEW").replace("\"score\":50", "\"score\":null")
+        String event = scored(transfer, "REVIEW").replace("\"score\":50", "\"score\":null")
                 .replace("NEW", "OLD").replace("A_RULE", "AMOUNT_AT_OR_OVER_LIMIT");
         assertMatchesTheContract(event);
 
@@ -88,7 +81,7 @@ class TransferScoredListenerTest extends CaseTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 15, 90})
     void theScoreDoesNotHaveToFitTheDecision(int score) throws IOException {
-        String event = event(transfer, "REVIEW").replace("\"score\":50", "\"score\":" + score);
+        String event = scored(transfer, "REVIEW").replace("\"score\":50", "\"score\":" + score);
         assertMatchesTheContract(event);
 
         publish(event, 1);
@@ -100,7 +93,7 @@ class TransferScoredListenerTest extends CaseTest {
     @ParameterizedTest
     @ValueSource(strings = {"0.01", "9999999999999.99"})
     void keepsMoneyExactly(String amount) {
-        publish(event(transfer, "REVIEW").replace(AMOUNT, amount), 2);
+        publish(scored(transfer, "REVIEW").replace(AMOUNT, amount), 2);
 
         waitForACase(transfer);
         assertThat(read(transfer).get("amount").asString()).isEqualTo(amount);
@@ -108,7 +101,7 @@ class TransferScoredListenerTest extends CaseTest {
 
     @Test
     void opensOneCaseEvenIfTheEventRepeats() {
-        String event = event(transfer, "REVIEW");
+        String event = scored(transfer, "REVIEW");
 
         publish(event, 1);
         publish(event, 1);
@@ -123,9 +116,9 @@ class TransferScoredListenerTest extends CaseTest {
     @Test
     void whoeverWaitsLongestComesFirstWhateverTheOrderOfArrival() {
         UUID heldLater = UUID.randomUUID();
-        publish(event(heldLater, "REVIEW").replace(OCCURRED_AT, "2002-01-01T00:00:00Z"), 0);
+        publish(scored(heldLater, "REVIEW").replace(OCCURRED_AT, "2002-01-01T00:00:00Z"), 0);
         waitForACase(heldLater);
-        publish(event(transfer, "REVIEW").replace(OCCURRED_AT, "2001-01-01T00:00:00.123456Z"), 1);
+        publish(scored(transfer, "REVIEW").replace(OCCURRED_AT, "2001-01-01T00:00:00.123456Z"), 1);
         waitForACase(transfer);
 
         String first = read(transfer).get("id").asString();
@@ -138,7 +131,7 @@ class TransferScoredListenerTest extends CaseTest {
     /** The time belongs to the event and not to the payment. Nobody gains if this holds back a partition. */
     @Test
     void aRepeatThatDiffersOnlyInItsTimeKeepsTheFirstTime() {
-        String event = event(transfer, "REVIEW");
+        String event = scored(transfer, "REVIEW");
 
         publish(event, 2);
         publish(event.replace(OCCURRED_AT, "2026-12-27T09:09:09Z"), 2);
@@ -149,7 +142,7 @@ class TransferScoredListenerTest extends CaseTest {
 
     @Test
     void aLateRepeatDoesNotOpenADecidedCaseAgain() {
-        String event = event(transfer, "REVIEW");
+        String event = scored(transfer, "REVIEW");
         publish(event, 5);
         waitForACase(transfer);
         UUID id = UUID.fromString(read(transfer).get("id").asString());
@@ -165,11 +158,11 @@ class TransferScoredListenerTest extends CaseTest {
     @ValueSource(strings = {"APPROVE", "BLOCK"})
     void leavesNoTraceOfAPaymentThatNobodyHasToReview(String decision) throws IOException {
         UUID next = UUID.randomUUID();
-        String event = event(transfer, decision);
+        String event = scored(transfer, decision);
         assertMatchesTheContract(event);
 
         publish(event, 3);
-        publish(event(next, "REVIEW"), 3);
+        publish(scored(next, "REVIEW"), 3);
 
         // The same partition, so the first event was handled before this one.
         waitForACase(next);
@@ -183,7 +176,7 @@ class TransferScoredListenerTest extends CaseTest {
     @Test
     void triesAgainAfterAFailureAndThenOpensOneCase(CapturedOutput output) {
         int partition = 3;
-        String event = event(transfer, "REVIEW");
+        String event = scored(transfer, "REVIEW");
         String correlation = JSON.readTree(event).get("correlationId").asString();
 
         whileTheAuditLogAcceptsOnly("correlation_id <> '" + correlation + "'", () -> {
@@ -197,77 +190,97 @@ class TransferScoredListenerTest extends CaseTest {
     }
 
     /** Each row replaces one part of a valid event. */
+    private static final String WRONG_PARTS = """
+            "version":1                  | "version":2
+            "version":1                  | "version":"1"
+            "type":"transfer.scored"     | "type":"transfer.requested"
+            "decision":"REVIEW"          | "decision":"contentOfTheEvent"
+            "decision":"REVIEW"          | "decision":null
+            "amount":"7777.77"           | "amount":7777.77
+            "amount":"7777.77"           | "amount":"07777.77"
+            "amount":"7777.77"           | "amount":"0.00"
+            "currency":"ZAR"             | "currency":"USD"
+            "eventId":"                  | "eventId":"contentOfTheEvent
+            "transferId":"               | "transferId":"contentOfTheEvent
+            "correlationId":             | "other":
+            "occurredAt":                | "other":
+            T08:00:01Z                   | T08:00:01
+            T08:00:01Z                   | T08:00:01+00:00
+            T08:00:01Z                   | T08:00Z
+            T08:00:01Z                   | T08:00:01.Z
+            T08:00:01Z                   | T24:00:00Z
+            2026-12-27T                  | 2026-02-30T
+            2026-12-27T                  | +2026-12-27T
+            "2026-12-27T08:00:01Z"       | 1798358401
+            "2026-12-27T08:00:01Z"       | "contentOfTheEvent"
+            "score":50                   | "other":50
+            "score":50                   | "score":-1
+            "score":50                   | "score":50.5
+            "score":50                   | "score":"contentOfTheEvent"
+            "decidedBy":"NEW"            | "decidedBy":"contentOfTheEvent"
+            "reasons":["A_RULE"]         | "reasons":[]
+            "reasons":["A_RULE"]         | "reasons":"A_RULE"
+            "reasons":["A_RULE"]         | "reasons":["contentOfTheEvent"]
+            "reasons":["A_RULE"]         | "reasons":[1]
+            "data":{                     | "other":{
+            "data":{                     | "data":{contentOfTheEvent""";
+
+    @Test
+    void setsEveryWrongEventAsideAndGoesOn(CapturedOutput output) {
+        String valid = scored(transfer, "REVIEW");
+        List<Wrong> wrong = new ArrayList<>(WRONG_PARTS.lines().map(row -> row.split("[|]")).map(row -> {
+            assertThat(valid).contains(row[0].strip());
+            return new Wrong("UNREADABLE_EVENT", valid.replace(row[0].strip(), row[1].strip()));
+        }).toList());
+        Stream.of("", "null", "[]", SECRET, "{} " + SECRET, "[".repeat(5_000) + SECRET,
+                "{\"" + SECRET + "\":" + "7".repeat(5_000) + "}", null)
+                .forEach(value -> wrong.add(new Wrong("UNREADABLE_EVENT", value)));
+        wrong.add(new Wrong("UNREADABLE_EVENT", valid.replace(recipient.toString(), sender.toString())));
+        wrong.add(new Wrong("UNREADABLE_EVENT", valid.replace("A_RULE", "A".repeat(51))));
+        // It might have been an APPROVE, which needs no case. Nobody can know.
+        wrong.add(new Wrong("UNREADABLE_EVENT", scored(transfer, "APPROVE").replace("\"version\":1", "\"version\":2")));
+        // These two contradict an earlier event.
+        UUID known = UUID.randomUUID();
+        String first = scored(known, "REVIEW");
+        publish(first, 4);
+        waitForACase(known);
+        wrong.add(new Wrong("DETAILS_DO_NOT_MATCH", first.replace(AMOUNT, "7777.78")));
+        wrong.add(new Wrong("EVENT_ID_REUSED", first.replace(known.toString(), transfer.toString())));
+
+        assertAllSetAsideAndTheOthersContinue(wrong, output);
+
+        assertThat(casesFor(transfer)).isZero();
+        assertThat(read(known).get("amount").asString()).isEqualTo(AMOUNT);
+        assertThat(openings(known)).containsExactly("OPENED");
+    }
+
+    /** The column "repeated" fills the event up to about the 1 MB that Kafka allows. A slow refusal holds up others. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
-            "\"version\":1               | \"version\":2",
-            "\"version\":1               | \"version\":\"1\"",
-            "\"type\":\"transfer.scored\"| \"type\":\"transfer.requested\"",
-            "\"decision\":\"REVIEW\"     | \"decision\":\"contentOfTheEvent\"",
-            "\"decision\":\"REVIEW\"     | \"decision\":null",
-            "\"amount\":\"7777.77\"      | \"amount\":7777.77",
-            "\"amount\":\"7777.77\"      | \"amount\":\"07777.77\"",
-            "\"amount\":\"7777.77\"      | \"amount\":\"0.00\"",
-            "\"currency\":\"ZAR\"        | \"currency\":\"USD\"",
-            "\"eventId\":\"              | \"eventId\":\"contentOfTheEvent",
-            "\"transferId\":\"           | \"transferId\":\"contentOfTheEvent",
-            "\"correlationId\":          | \"other\":",
-            "\"occurredAt\":             | \"other\":",
-            "T08:00:01Z                  | T08:00:01",
-            "T08:00:01Z                  | T08:00:01+00:00",
-            "T08:00:01Z                  | T08:00Z",
-            "T08:00:01Z                  | T08:00:01.Z",
-            "T08:00:01Z                  | T24:00:00Z",
-            "2026-12-27T                 | 2026-02-30T",
-            "2026-12-27T                 | +2026-12-27T",
-            "\"2026-12-27T08:00:01Z\"     | 1798358401",
-            "\"2026-12-27T08:00:01Z\"     | \"contentOfTheEvent\"",
-            "\"score\":50                | \"other\":50",
-            "\"score\":50                | \"score\":-1",
-            "\"score\":50                | \"score\":50.5",
-            "\"score\":50                | \"score\":\"contentOfTheEvent\"",
-            "\"decidedBy\":\"NEW\"       | \"decidedBy\":\"contentOfTheEvent\"",
-            "\"reasons\":[\"A_RULE\"]    | \"reasons\":[]",
-            "\"reasons\":[\"A_RULE\"]    | \"reasons\":\"A_RULE\"",
-            "\"reasons\":[\"A_RULE\"]    | \"reasons\":[\"contentOfTheEvent\"]",
-            "\"reasons\":[\"A_RULE\"]    | \"reasons\":[1]",
-            "\"data\":{                  | \"other\":{",
-            "\"data\":{                  | \"data\":{contentOfTheEvent"})
-    void holdsBackABadEventAndNeverSkipsIt(String part, String replacement, CapturedOutput output) {
-        String valid = event(transfer, "REVIEW");
+            "\"amount\":\"7777.77\"         | \"amount\":\"  | 9       | .99\"",
+            "\"amount\":\"7777.77\"         | \"amount\":\"7. | 9       | \"",
+            "\"score\":50                 | \"score\":    | 9       | ``",
+            "\"eventId\":\"               | \"eventId\":\" | 0       | ``",
+            "\"transferId\":\"            | \"transferId\":\" | a-     | ``",
+            "T08:00:01Z                   | T08:00:01.    | 1       | Z",
+            "\"decision\":\"REVIEW\"       | \"decision\":\" | A      | \"",
+            "\"decidedBy\":\"NEW\"         | \"decidedBy\":\" | A     | \"",
+            "\"reasons\":[\"A_RULE\"]      | \"reasons\":[\" | A_     | \"]",
+            "\"reasons\":[\"A_RULE\"]      | \"reasons\":[  | \"A\",  | \"not a code\"]"})
+    void refusesAHugeFieldQuickly(String part, String before, String repeated, String after) {
+        String valid = scored(transfer, "REVIEW");
         assertThat(valid).contains(part);
+        String huge = before + repeated.repeat(1_000_000 / repeated.length()) + after;
+        var event = new ConsumerRecord<>(SCORED, 0, 0L, bytes("key"), bytes(valid.replace(part, huge)));
 
-        assertHeldBack(valid.replace(part, replacement), output);
-        assertThat(casesFor(transfer)).isZero();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", "null", "[]", "contentOfTheEvent", "{} contentOfTheEvent"})
-    void holdsBackWhatIsNotAnEvent(String value, CapturedOutput output) {
-        assertHeldBack(value, output);
-    }
-
-    @Test
-    void holdsBackAnEventWithoutAValue(CapturedOutput output) {
-        assertHeldBack(null, output);
-    }
-
-    @Test
-    void holdsBackAnEventThatContradictsAnEarlierOne(CapturedOutput output) {
-        String first = event(transfer, "REVIEW");
-        publish(first, 4);
-        waitForACase(transfer);
-
-        assertHeldBack(first.replace(AMOUNT, "7777.78"), output);
-        assertHeldBack(first.replace(transfer.toString(), UUID.randomUUID().toString()), output);
-
-        assertThat(read(transfer).get("amount").asString()).isEqualTo(AMOUNT);
-        assertThat(openings(transfer)).containsExactly("OPENED");
+        assertTimeout(Duration.ofSeconds(2), () ->
+                assertThatThrownBy(() -> listener.on(event)).isInstanceOf(WrongEvent.class));
     }
 
     /** So payments that were held before this service first ran also get a case. */
     @Test
     void aNewConsumerGroupStartsAtTheOldestEvent() {
-        publish(event(transfer, "REVIEW"), 4);
+        publish(scored(transfer, "REVIEW"), 4);
         waitForACase(transfer);
 
         try (var other = startService(KAFKA.getBootstrapServers(), "a-new-group-" + UUID.randomUUID())) {
@@ -291,34 +304,6 @@ class TransferScoredListenerTest extends CaseTest {
                 "--" + ISSUER_PROPERTY + "=" + TestKeycloak.ISSUER, "--" + KEYS_PROPERTY + "=" + KEYCLOAK.keysUrl());
     }
 
-    /**
-     * The payment behind the bad event waits, one in another partition does not. At the end the bad event is deleted
-     * from Kafka, so that it cannot block other tests, and only then the waiting payment gets its case.
-     */
-    private void assertHeldBack(String badEvent, CapturedOutput output) {
-        int partition = NEXT_PARTITION.getAndIncrement() % PARTITIONS;
-        UUID behind = UUID.randomUUID();
-        UUID elsewhere = UUID.randomUUID();
-        long offset = publish(badEvent, partition);
-        try {
-            publish(event(behind, "REVIEW"), partition);
-            publish(event(elsewhere, "REVIEW"), (partition + 1) % PARTITIONS);
-
-            waitForACase(elsewhere);
-            waitForTwoAttempts(output, partition, offset);
-            assertThat(casesFor(behind)).isZero();
-        } finally {
-            deleteUpTo(partition, offset);
-        }
-
-        waitForACase(behind);
-        assertThat(output.getAll()).doesNotContain(SECRET, AMOUNT, sender.toString(), recipient.toString());
-    }
-
-    private void waitForACase(UUID transferId) {
-        waiting().untilAsserted(() -> assertThat(casesFor(transferId)).isEqualTo(1));
-    }
-
     private JsonNode read(UUID transferId) {
         UUID id = db.sql("SELECT id FROM cases WHERE transfer_id = ?").param(transferId).query(UUID.class).single();
         return json(get("/api/cases/" + id));
@@ -330,28 +315,9 @@ class TransferScoredListenerTest extends CaseTest {
                 .filter(line -> line.contains("ERROR") && line.contains(place))).hasSizeGreaterThanOrEqualTo(2));
     }
 
-    private static void deleteUpTo(int partition, long offset) {
-        try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.deleteRecords(Map.of(new TopicPartition(SCORED, partition), RecordsToDelete.beforeOffset(offset + 1)))
-                    .all().toCompletionStage().toCompletableFuture().join();
-        }
-    }
-
-    private static ConditionFactory waiting() {
-        return await().atMost(Duration.ofSeconds(40)).pollInterval(Duration.ofMillis(100));
-    }
-
     private long publish(String event, int partition) {
         return kafka.send(new ProducerRecord<>(SCORED, partition, sender.toString(), event)).join()
                 .getRecordMetadata().offset();
-    }
-
-    private String event(UUID transferId, String decision) {
-        return """
-                {"eventId":"%s","type":"transfer.scored","version":1,"occurredAt":"2026-12-27T08:00:01Z",\
-                "correlationId":"%s","data":{"transferId":"%s","senderAccountId":"%s","recipientAccountId":"%s",\
-                "amount":"%s","currency":"ZAR","score":50,"decision":"%s","decidedBy":"NEW","reasons":["A_RULE"]}}"""
-                .formatted(UUID.randomUUID(), UUID.randomUUID(), transferId, sender, recipient, AMOUNT, decision);
     }
 
     private static void assertMatchesTheContract(String event) throws IOException {
