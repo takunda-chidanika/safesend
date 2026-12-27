@@ -235,8 +235,8 @@ services:
     # "services" only for the comparison, which the gateways fetch here.
     networks: [services, data]
     environment:
-      # "-" and not ":-", so an empty value reaches the service, which refuses it, and never quietly means LEGACY.
-      FRAUD_MODE: ${FRAUD_MODE-LEGACY}
+      # "-" and not ":-", so an empty value reaches the service, which refuses it, and never quietly means SHADOW.
+      FRAUD_MODE: ${FRAUD_MODE-SHADOW}
       DB_HOST: postgres
       DB_NAME: fraud_db
       DB_USER: fraud_user
