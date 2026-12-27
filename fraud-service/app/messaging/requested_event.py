@@ -9,6 +9,7 @@ from uuid import UUID
 from app.domain.errors import EventRefused
 from app.domain.money import CURRENCY, Money
 from app.domain.transfer import ScoreRequest, Transfer
+from app.enums.refusal_reason import RefusalReason
 
 _TYPE = "transfer.requested"
 _VERSION = 1
@@ -28,7 +29,7 @@ def read_requested_event(value: bytes | None) -> ScoreRequest:
     sender = _exact(data, "senderAccountId", UUID)
     recipient = _exact(data, "recipientAccountId", UUID)
     if sender == recipient:
-        raise EventRefused("The sender and the recipient are the same account")
+        raise _refused("The sender and the recipient are the same account")
     return ScoreRequest(
         transfer=Transfer(
             id=_exact(data, "transferId", UUID),
@@ -41,14 +42,22 @@ def read_requested_event(value: bytes | None) -> ScoreRequest:
     )
 
 
+def read_correlation_id(value: bytes | None) -> UUID | None:
+    """The correlation ID of an event that was refused. None if this field cannot be read either."""
+    try:
+        return _exact(_parse(value), "correlationId", UUID)
+    except EventRefused:
+        return None
+
+
 def _parse(value: bytes | None) -> object:
     if value is None:
-        raise EventRefused("The event has no value")
+        raise _refused("The event has no value")
     try:
         return json.loads(value.decode("utf-8"))
     except (ValueError, RecursionError):
         # "from None" drops the original error, which repeats part of the event.
-        raise EventRefused("The event is not valid JSON") from None
+        raise _refused("The event is not valid JSON") from None
 
 
 def _field(parent: object, name: str) -> object:
@@ -82,4 +91,8 @@ def _utc_time(parent: object, name: str) -> datetime:
 
 
 def _wrong(name: str) -> EventRefused:
-    return EventRefused(f"The event has a missing or wrong {name}")
+    return _refused(f"The event has a missing or wrong {name}")
+
+
+def _refused(text: str) -> EventRefused:
+    return EventRefused(RefusalReason.UNREADABLE_EVENT, text)

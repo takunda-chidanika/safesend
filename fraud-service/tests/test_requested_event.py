@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 import pytest
 
 from app.domain.errors import EventRefused
-from app.messaging.requested_event import read_requested_event
+from app.enums.refusal_reason import RefusalReason
+from app.messaging.requested_event import read_correlation_id, read_requested_event
 from tests.events import MISSING, encode, requested
 
 A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -38,8 +39,10 @@ def test_accepts_unknown_fields():
     ids=range(12),
 )
 def test_refuses_what_is_not_an_event(value: bytes | None):
-    with pytest.raises(EventRefused):
+    with pytest.raises(EventRefused) as refused:
         read_requested_event(value)
+
+    assert refused.value.reason is RefusalReason.UNREADABLE_EVENT
 
 
 @pytest.mark.parametrize(
@@ -68,7 +71,13 @@ def test_refuses_what_is_not_an_event(value: bytes | None):
         ("amount", "1E+2"),
         ("amount", "NaN"),
         ("amount", "10000000000000.00"),
+        ("amount", "1E+999999999999999999999"),
+        ("amount", "9" * 100_000),
+        ("amount", "\x00"),
+        ("amount", "\ud800"),
         ("eventId", "123"),
+        ("eventId", "\ud800"),
+        ("eventId", "9" * 100_000),
         ("eventId", A.upper()),
         ("correlationId", None),
         ("transferId", "{" + A + "}"),
@@ -78,6 +87,8 @@ def test_refuses_what_is_not_an_event(value: bytes | None):
         ("occurredAt", "2026-12-27T08:00:00"),
         ("occurredAt", "2026-12-27T08:00:00+00:00"),
         ("occurredAt", "2026-02-30T08:00:00Z"),
+        ("occurredAt", "0000-01-01T08:00:00Z"),
+        ("occurredAt", "2026-12-27T08:00:60Z"),
         ("occurredAt", 5),
     ],
 )
@@ -86,6 +97,7 @@ def test_refuses_a_wrong_field_and_names_it_without_its_value(field: str, value:
         read_requested_event(encode(requested(**{field: value})))
 
     assert str(refused.value) == f"The event has a missing or wrong {field}"
+    assert refused.value.reason is RefusalReason.UNREADABLE_EVENT
 
 
 @pytest.mark.parametrize("field", ["eventId", "type", "version", "occurredAt", "correlationId", "data", "transferId",
@@ -100,6 +112,23 @@ def test_refuses_the_same_sender_and_recipient():
         read_requested_event(encode(requested(senderAccountId=A, recipientAccountId=A)))
 
     assert A not in str(refused.value)
+    assert refused.value.reason is RefusalReason.UNREADABLE_EVENT
+
+
+def test_reads_the_correlation_id_of_an_event_with_another_mistake():
+    event = requested(amount=1)
+
+    assert str(read_correlation_id(encode(event))) == event["correlationId"]
+
+
+@pytest.mark.parametrize("value", [None, b"", b"\xff\xfe", b"[]", b"{}", b"[" * 100_000, b"9" * 5000], ids=range(7))
+def test_an_unreadable_event_has_no_correlation_id(value: bytes | None):
+    assert read_correlation_id(value) is None
+
+
+@pytest.mark.parametrize("wrong", [MISSING, None, 5, "123", A.upper(), "{" + A + "}"])
+def test_a_wrong_correlation_id_is_not_used(wrong: object):
+    assert read_correlation_id(encode(requested(correlationId=wrong))) is None
 
 
 def test_json_that_python_accepts_but_the_standard_does_not():

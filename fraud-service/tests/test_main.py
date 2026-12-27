@@ -76,7 +76,7 @@ async def test_the_process_reports_its_health_scores_and_stops_cleanly(world: Wo
 
         event = requested()
         real = World(replace(settings, requested_topic="transfer.requested"), world.database, world.producer,
-                     world.scored, world.admin)
+                     world.output, world.admin)
         await real.send(event)
         await eventually(real.decisions)
 

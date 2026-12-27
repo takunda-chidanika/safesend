@@ -200,55 +200,7 @@ async def test_commits_only_after_kafka_confirmed_the_published_event(world: Wor
         await world.wait_until_committed(1)
 
 
-# --- Events that cannot be processed
-
-
-BAD_EVENTS = {
-    "no value": None,
-    "not JSON": b'{"secret-marker": ',
-    "wrong version": requested(version=2),
-    "number as amount": requested(amount=1234.56),
-    "same sender and recipient": requested(senderAccountId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                                           recipientAccountId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-}
-
-
-@pytest.mark.parametrize("bad", BAD_EVENTS.values(), ids=BAD_EVENTS.keys())
-async def test_holds_a_bad_event_without_skipping_it(
-    world: World, log: pytest.LogCaptureFixture, bad: dict[str, Any] | bytes | None
-):
-    behind, elsewhere = requested(), requested()
-    # All of them are waiting before the start, so Kafka delivers them together.
-    await world.send(bad, partition=0)
-    await world.send(behind, partition=0)
-    await world.send(elsewhere, partition=1)
-
-    async with running(world.settings) as consumer:
-        await world.wait_for(elsewhere)
-        await was_held(log, times=2)
-        assert consumer.is_healthy()
-
-    assert await world.published_for(behind) == []
-    assert await world.committed(0) is None
-    assert await world.decisions() == 1
-    assert f"{world.settings.requested_topic} partition 0 offset 0" in log.text
-    assert "secret-marker" not in log.text
-    if isinstance(bad, dict):
-        assert_no_content(log, bad)
-
-
-async def test_holds_a_transfer_that_comes_back_with_other_details(world: World, log: pytest.LogCaptureFixture):
-    event = requested()
-    changed = json.loads(json.dumps(event))
-    changed["data"]["amount"] = "3000.01"
-    async with running(world.settings):
-        await world.send(event)
-        await world.send(changed)
-        await was_held(log, times=2)
-
-    assert len(await world.published_for(event)) == 1
-    assert await world.committed() == 1
-    assert_no_content(log, changed)
+# --- Events that cannot be processed. Bad events are in test_dead_letters.py
 
 
 async def test_a_database_error_shows_no_content_and_the_event_succeeds_once_it_is_repaired(
@@ -411,7 +363,7 @@ async def test_is_unhealthy_during_a_kafka_outage_and_continues_after_it(
 async def test_a_kafka_that_never_answers_is_an_error_and_not_an_endless_wait(
     world: World, kafka_door: Door, log: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("app.messaging.scored_event_publisher.PUBLISH_SECONDS", 1)
+    monkeypatch.setattr("app.messaging.confirmed_producer.PUBLISH_SECONDS", 1)
     # Only the publisher goes through the door.
     await kafka_door.open()
     create = AIOKafkaProducer.__init__

@@ -3,17 +3,22 @@ import logging
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aiokafka import AIOKafkaConsumer, ConsumerRebalanceListener, ConsumerRecord, TopicPartition
 from aiokafka.errors import KafkaError
 
 from app.domain.errors import EventRefused
+from app.domain.refused_event import RefusedEvent
 from app.messaging.client_stopper import stop_client
-from app.messaging.requested_event import read_requested_event
+from app.messaging.requested_event import read_correlation_id, read_requested_event
 from app.service.score_transfer_service import ScoreTransferService
+from app.service.set_aside_event_service import SetAsideEventService
 
+# A bad event is tried again three times before it is set aside.
+TRIES = 4
 START_SECONDS = 60
+# For one try, which includes setting the event aside.
 HANDLE_SECONDS = 30
 COMMIT_SECONDS = 10
 KAFKA_CHECK_SECONDS = 10
@@ -30,23 +35,32 @@ def retry_delay(attempt: int) -> int:
 
 @dataclass(frozen=True)
 class _Hold:
-    """A partition that waits because its next event could not be processed."""
+    """A partition that waits because its next event could not be processed.
 
-    attempts: int
-    resume_at: float
+    The two counts are separate, so that an outage never uses up the tries of a bad event.
+    """
+
+    offset: int
+    refusals: int = 0
+    outages: int = 0
+    resume_at: float = 0
 
 
 class TransferConsumer(ConsumerRebalanceListener):
-    """Reads transfer.requested, one event at a time, and never skips one."""
+    """Reads transfer.requested, one event at a time, and never skips one.
+
+    Only an event that is wrong itself is set aside, after four tries. After an outage it tries again without end.
+    """
 
     def __init__(
-        self, bootstrap_servers: str, topic: str, group: str, service: ScoreTransferService,
-        prepare: Callable[[], Awaitable[None]],
+        self, bootstrap_servers: str, topic: str, group: str, scoring: ScoreTransferService,
+        setting_aside: SetAsideEventService, prepare: Callable[[], Awaitable[None]],
     ) -> None:
         self._bootstrap_servers = bootstrap_servers
         self._topic = topic
         self._group = group
-        self._service = service
+        self._scoring = scoring
+        self._setting_aside = setting_aside
         self._prepare = prepare
         self._holds: dict[TopicPartition, _Hold] = {}
         self._stopping = asyncio.Event()
@@ -118,12 +132,25 @@ class TransferConsumer(ConsumerRebalanceListener):
     async def _handle(self, consumer: AIOKafkaConsumer, partition: TopicPartition, record: ConsumerRecord) -> None:
         try:
             async with asyncio.timeout(HANDLE_SECONDS):
-                await self._service.score(read_requested_event(record.value))
+                await self._score_or_set_aside(partition, record)
         except Exception as error:
             self._hold(consumer, partition, record.offset, error)
             return
         self._holds.pop(partition, None)
         await self._commit(consumer, partition, record.offset)
+
+    async def _score_or_set_aside(self, partition: TopicPartition, record: ConsumerRecord) -> None:
+        """When this returns, the event is done. Any error means that it is tried again."""
+        try:
+            await self._scoring.score(read_requested_event(record.value))
+        except EventRefused as refused:
+            if self._last_hold(partition, record.offset).refusals + 1 < TRIES:
+                raise
+            event = RefusedEvent(partition.topic, partition.partition, record.offset, record.key, record.value,
+                                 refused.reason, read_correlation_id(record.value))
+            # If this fails, its error counts as an outage. The next try then comes straight back to this line.
+            await self._setting_aside.set_aside(event)
+            log.error("%s was set aside: %s", event.position, event.reason)
 
     async def _commit(self, consumer: AIOKafkaConsumer, partition: TopicPartition, offset: int) -> None:
         try:
@@ -136,7 +163,13 @@ class TransferConsumer(ConsumerRebalanceListener):
 
     def _hold(self, consumer: AIOKafkaConsumer, partition: TopicPartition, offset: int, error: Exception) -> None:
         """Pauses this partition only, so that the other customers do not wait."""
-        attempts = self._holds[partition].attempts + 1 if partition in self._holds else 1
+        hold = self._last_hold(partition, offset)
+        if isinstance(error, EventRefused):
+            attempts = hold.refusals + 1
+            hold = replace(hold, refusals=attempts)
+        else:
+            attempts = hold.outages + 1
+            hold = replace(hold, outages=attempts)
         delay = retry_delay(attempts)
         log.error("%s partition %s offset %s will be tried again in %s s, attempt %s failed: %s",
                   partition.topic, partition.partition, offset, delay, attempts, _describe(error))
@@ -145,7 +178,12 @@ class TransferConsumer(ConsumerRebalanceListener):
         consumer.pause(partition)
         # Back to the failed event. This also drops the later ones that aiokafka has already fetched.
         consumer.seek(partition, offset)
-        self._holds[partition] = _Hold(attempts, time.monotonic() + delay)
+        self._holds[partition] = replace(hold, resume_at=time.monotonic() + delay)
+
+    def _last_hold(self, partition: TopicPartition, offset: int) -> _Hold:
+        """What is known about earlier tries of this event. The counts of another event never apply to it."""
+        hold = self._holds.get(partition)
+        return hold if hold is not None and hold.offset == offset else _Hold(offset)
 
     def _resume_due_partitions(self, consumer: AIOKafkaConsumer) -> None:
         # Asks the consumer what is paused. A pause without a hold would otherwise last forever.

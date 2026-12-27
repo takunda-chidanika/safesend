@@ -49,10 +49,39 @@ The reasons are in `documentation/adr/0008-three-fraud-modes.md`.
 4. Commit the offset.
 
 - A repeated event publishes the saved decision, always with the same `eventId`. It is never decided twice.
-- An event that cannot be processed is tried again without end, and holds back the later events in its partition. Look for `will be tried again` in the log, with the topic, partition and offset. Kafka deletes events after 7 days, so act before that.
 - If Kafka or the database is down, the service keeps trying to connect.
 
 The reasons are in `documentation/adr/0005-save-publish-commit.md`.
+
+## When an event cannot be processed
+
+Only its partition waits. The log says `will be tried again`, with the topic, partition and offset.
+
+| What went wrong | What happens |
+|---|---|
+| **The event itself is wrong** | Three more tries, after 1, 2 and 4 seconds. Then it is set aside, and the payments behind it continue |
+| **Anything else**, such as a database or Kafka that is down, a time limit or an unknown error | Tried again without end, after 1 second and later every 30. **Never set aside.** Kafka deletes events after 7 days, so act before that |
+
+Only two things count as a wrong event. Everything the code does not name is an outage.
+
+| Reason | Meaning |
+|---|---|
+| `UNREADABLE_EVENT` | It does not follow the contract |
+| `DETAILS_DO_NOT_MATCH` | The payment already has a decision, but with other accounts or another amount |
+
+Setting aside has three steps, always in this order:
+
+1. Write `REFUSED` to `audit_log`, once per event.
+2. Copy the event to `fraud.dead-letter`, and wait for Kafka to confirm. Key and value stay byte for byte the same. The headers say where it was, why it was refused and when.
+3. Commit the offset. The log says `was set aside`, with the position and the reason.
+
+- If step 1 or 2 fails, the event stays where it is and is tried again without end. It is never passed over without both.
+- If the service stops between 2 and 3, there can be a second copy, but never a second audit entry.
+- An outage between the tries does not count as a try. After a restart or a rebalance the count starts again.
+- The payment then has no decision from this event. If it had none before, its money stays reserved until the event is run again. `infra/kafka/dead-letters.sh` lists these events and runs them again.
+- Copies may be up to 2 MB, because the headers make an event larger than it was.
+
+The reasons are in ADR 0010.
 
 ## Health
 
@@ -64,6 +93,7 @@ Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with 
 
 - A decision and its row are saved together, so neither exists without the other.
 - The `REPUBLISHED` row is written after publishing. If it cannot be written, the event is tried again.
+- An event that is set aside adds `REFUSED` with the action `READ_EVENT` and the reason. `event_position` holds its place, for example `transfer.requested/3/17`, and is unique.
 - An event that is still being retried is only in the technical log, because nothing has been done yet.
 - Triggers refuse changes. They stop mistakes, not an attacker with the service's password: `fraud_user` owns the table, so it could remove the triggers.
 
