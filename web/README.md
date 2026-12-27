@@ -27,7 +27,7 @@ The build copies the terms and the privacy notice from `../legal`. Set `LEGAL_DI
 ## Login and tokens
 
 - `keycloak-js` does the whole login, and only `src/app/core/session.ts` uses it. The password is typed on Keycloak's page.
-- Tokens are only in memory. A reload forgets them, and Keycloak logs the person in again without a password.
+- Tokens are only in memory. A reload forgets them. On a page for customers or analysts, Keycloak then logs the person in again without a password. The start page and the legal pages do not ask Keycloak, so there the app looks logged out.
 - A token is refreshed only when a call needs one, never by a timer. So an unattended tab does not keep the login alive, and Keycloak's own idle limit works.
 - Only a refusal by Keycloak ends the login. If a refresh fails for another reason, such as a lost connection, the person stays logged in and on the page. Calls use the current token while it is valid. After that they fail with `LoginNotRenewed`, and the next call tries again.
 - One failure looks like a refusal: if Keycloak handled a refresh but its answer was lost, the refresh token is used up. The next refresh is then refused and the login ends.
