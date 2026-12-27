@@ -15,6 +15,7 @@ from app.domain.sender_history import SenderHistory
 from app.domain.transfer import ScoreRequest, Transfer
 from app.domain.verdict import Verdict
 from app.enums.mode import Mode
+from app.enums.refusal_reason import RefusalReason
 from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImpl
 
 
@@ -128,7 +129,23 @@ async def test_a_repeat_with_other_details_is_refused(
     service = ScoreTransferServiceImpl(store, publisher, mode)
     await service.score(request_)
 
-    with pytest.raises(EventRefused):
+    with pytest.raises(EventRefused) as refused:
         await service.score(replace(request_, transfer=replace(request_.transfer, **change)))
 
+    assert refused.value.reason is RefusalReason.DETAILS_DO_NOT_MATCH
     assert publisher.sent == ["event 1"]
+
+
+async def test_a_decision_that_exists_but_is_not_found_is_an_outage_and_not_a_wrong_event(
+    store: MemoryStore, publisher: MemoryPublisher, request_: ScoreRequest, mode: Mode,
+    monkeypatch: pytest.MonkeyPatch
+):
+    async def already_decided(*_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(store, "add_if_new", already_decided)
+
+    with pytest.raises(RuntimeError):  # EventRefused is not a RuntimeError.
+        await ScoreTransferServiceImpl(store, publisher, mode).score(request_)
+
+    assert publisher.sent == []

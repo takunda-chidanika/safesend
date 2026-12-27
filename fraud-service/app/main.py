@@ -13,11 +13,15 @@ from fastapi import FastAPI
 from app.config.logs import configure_logging
 from app.config.settings import Settings, SettingsError
 from app.controller.health import router
+from app.messaging.confirmed_producer import ConfirmedProducer
+from app.messaging.kafka_dead_letter_publisher import MAX_COPY_BYTES, KafkaDeadLetterPublisher
 from app.messaging.scored_event_publisher import ScoredEventPublisher
 from app.messaging.transfer_consumer import TransferConsumer
 from app.repository.migration_runner import migrate
 from app.repository.postgres_decision_store import PostgresDecisionStore
+from app.repository.postgres_refused_event_log import PostgresRefusedEventLog
 from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImpl
+from app.service.impl.set_aside_event_service_impl import SetAsideEventServiceImpl
 
 PORT = 8000
 # Docker kills the container after 10 seconds. This and closing two Kafka clients (2 seconds each) stay below that.
@@ -32,10 +36,15 @@ async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
         host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
         password=settings.db_password, min_size=0, max_size=2, timeout=5, command_timeout=10,
     )
-    publisher = ScoredEventPublisher(settings.kafka_bootstrap_servers, settings.scored_topic)
-    service = ScoreTransferServiceImpl(PostgresDecisionStore(database), publisher, settings.fraud_mode)
+    producer = ConfirmedProducer(settings.kafka_bootstrap_servers)
+    # Only copies may be larger than a normal event, so they have a producer of their own.
+    copy_producer = ConfirmedProducer(settings.kafka_bootstrap_servers, MAX_COPY_BYTES)
+    scoring = ScoreTransferServiceImpl(
+        PostgresDecisionStore(database), ScoredEventPublisher(producer, settings.scored_topic), settings.fraud_mode)
+    setting_aside = SetAsideEventServiceImpl(
+        PostgresRefusedEventLog(database), KafkaDeadLetterPublisher(copy_producer, settings.dead_letter_topic))
     consumer = TransferConsumer(settings.kafka_bootstrap_servers, settings.requested_topic, settings.consumer_group,
-                                service, prepare=partial(migrate, database))
+                                scoring, setting_aside, prepare=partial(migrate, database))
     task = asyncio.create_task(consumer.run())
     try:
         yield consumer
@@ -44,7 +53,8 @@ async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
         await asyncio.wait({task}, timeout=STOP_SECONDS)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-        await publisher.stop()
+        # Together, so that a second producer does not make stopping slower.
+        await asyncio.gather(producer.stop(), copy_producer.stop())
         database.terminate()
 
 

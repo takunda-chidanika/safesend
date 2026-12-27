@@ -42,7 +42,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 
 ## Events that were set aside
 
-**The wallet does this.** The case service and fraud each start in their own pull request. An event that a service cannot use goes to that service's own topic: `wallet.dead-letter`, `cases.dead-letter` or `fraud.dead-letter`. Each has 1 partition, keeps events for 30 days and takes up to 2 MB, because the headers make a copy larger than its original. The producer for the copy must allow 2 MB as well. A service writes only to its own. ADR 0010 says when and why.
+**The wallet and fraud do this.** The case service starts in its own pull request. An event that a service cannot use goes to that service's own topic: `wallet.dead-letter`, `cases.dead-letter` or `fraud.dead-letter`. Each has 1 partition, keeps events for 30 days and takes up to 2 MB, because the headers make a copy larger than its original. The producer for the copy must allow 2 MB as well. A service writes only to its own. ADR 0010 says when and why.
 
 **Key and value are the original bytes**, unchanged. A missing key or value stays missing. Headers that the original carried are not copied, because our events have none. The copy has exactly these headers, all required and all UTF-8 text:
 

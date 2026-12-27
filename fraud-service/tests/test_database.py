@@ -9,11 +9,14 @@ import pytest
 
 from app.domain.money import Money
 from app.domain.old_rule import decide
+from app.domain.refused_event import RefusedEvent
 from app.domain.transfer import ScoreRequest, Transfer
 from app.domain.verdict import Verdict
 from app.enums.mode import Mode
+from app.enums.refusal_reason import RefusalReason
 from app.repository import migration_runner
 from app.repository.postgres_decision_store import PostgresDecisionStore
+from app.repository.postgres_refused_event_log import PostgresRefusedEventLog
 
 
 def a_request(amount: str = "5000.00") -> ScoreRequest:
@@ -30,7 +33,7 @@ async def test_services_that_start_together_apply_each_migration_once(database: 
     await migration_runner.migrate(database)
 
     applied = await database.fetch("SELECT version FROM schema_migrations")
-    assert [row["version"] for row in applied] == ["001_create_tables", "002_new_rules"]
+    assert [row["version"] for row in applied] == ["001_create_tables", "002_new_rules", "003_refused_events"]
 
 
 async def test_a_failed_migration_leaves_nothing_behind(
@@ -114,9 +117,11 @@ async def test_the_audit_log_refuses_changes(database: asyncpg.Pool, change: str
 # --- Migration 002, and what the database itself refuses
 
 
-async def migrate_only_001(database: asyncpg.Pool, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    first = migration_runner.MIGRATIONS / "001_create_tables.sql"
-    (folder / first.name).write_bytes(first.read_bytes())
+async def migrate_only(
+    names: list[str], database: asyncpg.Pool, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in names:
+        (folder / name).write_bytes((migration_runner.MIGRATIONS / name).read_bytes())
     with monkeypatch.context() as patch:
         patch.setattr(migration_runner, "MIGRATIONS", folder)
         await migration_runner.migrate(database)
@@ -137,7 +142,7 @@ OLD_ROWS = [("APPROVE", None), ("REVIEW", "AMOUNT_AT_OR_OVER_LIMIT")]
 async def test_decisions_from_before_the_new_rules_stay_as_they_are(
     database: asyncpg.Pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    await migrate_only_001(database, tmp_path, monkeypatch)
+    await migrate_only(["001_create_tables.sql"], database, tmp_path, monkeypatch)
     for decision, reason in OLD_ROWS:
         await database.execute(OLD_VERSION_SAVES, uuid4(), decision, reason)
     await database.execute(
@@ -152,7 +157,8 @@ async def test_decisions_from_before_the_new_rules_stay_as_they_are(
     migrated = await database.fetch("SELECT * FROM decisions ORDER BY transfer_id")
     new_columns = {"new_decision": None, "new_score": None, "new_reasons": None, "new_failed": False}
     assert [dict(row) for row in migrated] == [dict(row) | new_columns for row in decisions]
-    assert await database.fetch("SELECT * FROM audit_log ORDER BY id") == audit
+    migrated_audit = await database.fetch("SELECT * FROM audit_log ORDER BY id")
+    assert [dict(row) for row in migrated_audit] == [dict(row) | {"event_position": None} for row in audit]
     for decision, reason in OLD_ROWS:
         await database.execute(OLD_VERSION_SAVES, uuid4(), decision, reason)
 
@@ -221,7 +227,72 @@ async def test_the_audit_log_accepts_only_reasons_that_fit_the_outcome(database:
                              ("REPUBLISHED", None)]:
         await insert(outcome, reasons)
     for outcome, reasons in [("REVIEW", None), ("BLOCK", None), ("REPUBLISHED", "A"), ("APPROVE", ""),
-                             ("BLOCK", "A,"), ("BLOCK", "a b"), ("OTHER", "A")]:
+                             ("BLOCK", "A,"), ("BLOCK", "a b"), ("OTHER", "A"),
+                             ("REFUSED", "A"), ("REFUSED", None)]:
         with pytest.raises(asyncpg.CheckViolationError):
             await insert(outcome, reasons)
             pytest.fail(f"The database accepted: {outcome} {reasons}")
+
+
+# --- Migration 003, and the entries of refused events
+
+
+def a_refused_event(offset: int = 17) -> RefusedEvent:
+    return RefusedEvent("transfer.requested", 3, offset, b"key", b"secret-marker", RefusalReason.UNREADABLE_EVENT, None)
+
+
+async def test_entries_of_the_version_before_stay_and_it_can_still_write(
+    database: asyncpg.Pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    await migrate_only(["001_create_tables.sql", "002_new_rules.sql"], database, tmp_path, monkeypatch)
+    for decision, reason in OLD_ROWS:
+        await database.execute(OLD_VERSION_SAVES, uuid4(), decision, reason)
+    before = await database.fetch("SELECT * FROM audit_log ORDER BY id")
+
+    await migration_runner.migrate(database)
+
+    after = await database.fetch("SELECT * FROM audit_log ORDER BY id")
+    assert [dict(row) for row in after] == [dict(row) | {"event_position": None} for row in before]
+    for decision, reason in OLD_ROWS:
+        await database.execute(OLD_VERSION_SAVES, uuid4(), decision, reason)
+
+
+async def test_a_refused_event_gets_one_entry_even_when_recorded_at_the_same_time(database: asyncpg.Pool):
+    await migration_runner.migrate(database)
+
+    await asyncio.gather(*(PostgresRefusedEventLog(database).add_if_new(a_refused_event()) for _ in range(8)))
+    await PostgresRefusedEventLog(database).add_if_new(a_refused_event(offset=18))
+
+    rows = await database.fetch("SELECT * FROM audit_log ORDER BY id")
+    assert [row["event_position"] for row in rows] == ["transfer.requested/3/17", "transfer.requested/3/18"]
+    assert (rows[0]["outcome"], rows[0]["reason_code"]) == ("REFUSED", "UNREADABLE_EVENT")
+    assert "secret-marker" not in str(rows)
+    for change in ("UPDATE audit_log SET actor = 'x'", "DELETE FROM audit_log"):
+        with pytest.raises(asyncpg.RaiseError, match="insert-only"):
+            await database.execute(change)
+
+
+async def test_only_a_refused_event_has_a_position(database: asyncpg.Pool):
+    await migration_runner.migrate(database)
+
+    async def insert(action: str, outcome: str, reason: str | None, position: str | None) -> None:
+        await database.execute(
+            "INSERT INTO audit_log (occurred_at, actor, action, entity_type, entity_id, outcome, reason_code, "
+            "correlation_id, event_position) VALUES (now(), 'a', $1, 'c', gen_random_uuid(), $2, $3, "
+            "gen_random_uuid(), $4)", action, outcome, reason, position)
+
+    await insert("READ_EVENT", "REFUSED", "A", "x" * 300)
+    for row in [
+        ("READ_EVENT", "REFUSED", None, "t/0/1"),
+        ("READ_EVENT", "REFUSED", "a b", "t/0/1"),
+        ("READ_EVENT", "REFUSED", "A", None),
+        ("READ_EVENT", "APPROVE", None, "t/0/1"),
+        ("READ_EVENT", "APPROVE", None, None),
+        ("SCORE_TRANSFER", "REFUSED", "A", "t/0/1"),
+        ("SCORE_TRANSFER", "REFUSED", "A", None),
+        ("SCORE_TRANSFER", "APPROVE", None, "t/0/1"),
+        ("SCORE_TRANSFER", "REVIEW", None, None),
+    ]:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await insert(*row)
+            pytest.fail(f"The database accepted: {row}")
