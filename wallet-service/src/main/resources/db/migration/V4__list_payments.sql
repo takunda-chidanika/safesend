@@ -1,5 +1,4 @@
--- For the lists of one customer: the accounts, and the newest payments of each account in both directions.
-CREATE INDEX accounts_of_owner ON accounts (owner_id, account_number);
+-- For the newest payments of one account. Sent ones are ordered by their request, received ones by their arrival.
+-- The ledger comes first, because a settlement writes it before the transfer. The other order could deadlock with one.
+CREATE INDEX ledger_entries_received ON ledger_entries (account_id, created_at, transfer_id) WHERE direction = 'CREDIT';
 CREATE INDEX transfers_sent ON transfers (sender_account_id, created_at, id);
--- Only completed payments, because a recipient sees no others.
-CREATE INDEX transfers_received ON transfers (recipient_account_id, created_at, id) WHERE status = 'COMPLETED';

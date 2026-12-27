@@ -3,8 +3,14 @@ package com.safesend.wallet.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.safesend.wallet.WalletTest;
+import com.safesend.wallet.domain.FraudDecision;
+import com.safesend.wallet.domain.Money;
+import com.safesend.wallet.enums.Decision;
+import com.safesend.wallet.service.SettlementService;
+import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -15,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 
 /** The accounts and the recent payments of the customer who is logged in. */
@@ -23,6 +30,9 @@ class OwnListsTest extends WalletTest {
     private static final String ACCOUNTS = "/api/accounts";
     private static final String TRANSFERS = "/api/transfers";
     private static final Instant NOON = Instant.parse("2026-01-15T12:00:00Z");
+
+    @Autowired
+    private SettlementService settlements;
 
     private TestAccount mine;
     private TestAccount mySecond;
@@ -78,7 +88,7 @@ class OwnListsTest extends WalletTest {
         assertThat(answer.get("hasMore").isBoolean()).isTrue();
         JsonNode sent = answer.at("/transfers/0");
         assertThat(sent.propertyNames()).containsExactlyInAnyOrder(
-                "id", "direction", "accountId", "otherAccountNumber", "amount", "currency", "status", "createdAt");
+                "id", "direction", "accountId", "otherAccountNumber", "amount", "currency", "status", "occurredAt");
         assertThat(sent.get("id").asString()).isEqualTo(id.toString());
         assertThat(sent.get("direction").asString()).isEqualTo("SENT");
         assertThat(sent.get("accountId").asString()).isEqualTo(mine.id().toString());
@@ -86,7 +96,7 @@ class OwnListsTest extends WalletTest {
         assertThat(sent.get("amount").asString()).isEqualTo("100.00");
         assertThat(sent.get("currency").asString()).isEqualTo("USD");
         assertThat(sent.get("status").asString()).isEqualTo("PENDING");
-        assertThat(sent.get("createdAt")).isEqualTo(single.get("createdAt"));
+        assertThat(sent.get("occurredAt")).isEqualTo(single.get("createdAt"));
     }
 
     @Test
@@ -107,7 +117,7 @@ class OwnListsTest extends WalletTest {
         UUID id = insert(other, mine, hidden, NOON);
         assertThat(get(TRANSFERS).body()).isEqualTo("{\"transfers\":[],\"hasMore\":false}");
 
-        db.sql("UPDATE transfers SET status = 'COMPLETED' WHERE id = ?").param(id).update();
+        complete(id, mine, NOON.plusSeconds(60));
 
         JsonNode received = ok(get(TRANSFERS)).get("transfers");
         assertThat(ids(received)).containsExactly(id);
@@ -115,6 +125,49 @@ class OwnListsTest extends WalletTest {
         assertThat(received.at("/0/accountId").asString()).isEqualTo(mine.id().toString());
         assertThat(received.at("/0/otherAccountNumber").asString()).isEqualTo(masked(other));
         assertThat(received.at("/0/status").asString()).isEqualTo("COMPLETED");
+    }
+
+    /** Otherwise the recipient could tell from the time that the payment was held. */
+    @Test
+    void aPaymentThatWasHeldIsListedFirstAndAtTheTimeItArrived() {
+        UUID held = insert(other, mine, "IN_REVIEW", NOON.minusSeconds(3600));
+        List<UUID> others = insertMany(stranger, mine, 20);
+
+        complete(held, mine, NOON.plusSeconds(100));
+
+        JsonNode answer = ok(get(TRANSFERS));
+        assertList(answer, Stream.concat(Stream.of(held), others.reversed().stream()).limit(20).toList(), true);
+        assertThat(answer.at("/transfers/0/occurredAt").asString()).isEqualTo("2026-01-15T12:01:40Z");
+    }
+
+    @Test
+    void noAnswerToTheRecipientHoldsTheTimeOfTheRequest() {
+        UUID first = pending(other, mine, "10.00");
+        UUID second = pending(other, mine, "10.00");
+        approve(second);
+        approve(first);
+
+        HttpResponse<String> list = get(TRANSFERS);
+
+        assertList(ok(list), List.of(first, second), false);
+        assertThat(ok(list).at("/transfers/0/occurredAt").asString()).isEqualTo(time("""
+                SELECT created_at FROM ledger_entries WHERE direction = 'CREDIT' AND transfer_id = ?""", first));
+        for (UUID id : List.of(first, second)) {
+            HttpResponse<String> single = get(TRANSFERS + "/" + id);
+            assertThat(single.statusCode()).isEqualTo(404);
+            assertThat(list.body() + get(ACCOUNTS).body() + single.body())
+                    .doesNotContain(time("SELECT created_at FROM transfers WHERE id = ?", id));
+        }
+    }
+
+    /** The wallet never writes such an entry. If a mistake ever did, it must not reveal the payment. */
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "IN_REVIEW", "REJECTED"})
+    void aCreditOfAnUnfinishedPaymentStaysHidden(String hidden) {
+        List<UUID> visible = insertMany(other, mine, 20);
+        credit(insert(other, mine, hidden, NOON), mine, NOON.plusSeconds(500));
+
+        assertList(ok(get(TRANSFERS)), visible.reversed(), false);
     }
 
     /** Hidden payments are newer than the visible ones here, so they would also push those out of the list. */
@@ -133,6 +186,21 @@ class OwnListsTest extends WalletTest {
         assertList(ok(get(TRANSFERS)), oldestFirst.reversed(), false);
 
         oldestFirst.add(insert(mine, other, "PENDING", NOON.plusSeconds(500)));
+
+        assertList(ok(get(TRANSFERS)), oldestFirst.reversed().subList(0, 20), true);
+    }
+
+    /** The database returns rows in the order they were added if nobody asks for another one, so that is the oldest first. */
+    @Test
+    void picksTheNewestOfManySentPayments() {
+        List<UUID> oldestFirst = insertMany(mine, other, 30);
+
+        assertList(ok(get(TRANSFERS)), oldestFirst.reversed().subList(0, 20), true);
+    }
+
+    @Test
+    void picksTheNewestOfManyReceivedPayments() {
+        List<UUID> oldestFirst = insertMany(other, mine, 30);
 
         assertList(ok(get(TRANSFERS)), oldestFirst.reversed().subList(0, 20), true);
     }
@@ -169,14 +237,16 @@ class OwnListsTest extends WalletTest {
         UUID id = insert(mine, mySecond, "IN_REVIEW", NOON);
         assertThat(ok(get(TRANSFERS)).get("transfers").findValuesAsString("direction")).containsExactly("SENT");
 
-        db.sql("UPDATE transfers SET status = 'COMPLETED' WHERE id = ?").param(id).update();
+        complete(id, mySecond, NOON.plusSeconds(60));
 
         JsonNode both = ok(get(TRANSFERS)).get("transfers");
         assertThat(ids(both)).containsExactly(id, id);
-        assertThat(both.findValuesAsString("direction")).containsExactly("SENT", "RECEIVED");
+        assertThat(both.findValuesAsString("direction")).containsExactly("RECEIVED", "SENT");
         assertThat(both.findValuesAsString("accountId"))
-                .containsExactly(mine.id().toString(), mySecond.id().toString());
-        assertThat(both.findValuesAsString("otherAccountNumber")).containsExactly(masked(mySecond), masked(mine));
+                .containsExactly(mySecond.id().toString(), mine.id().toString());
+        assertThat(both.findValuesAsString("otherAccountNumber")).containsExactly(masked(mine), masked(mySecond));
+        assertThat(both.findValuesAsString("occurredAt"))
+                .containsExactly("2026-01-15T12:01:00Z", "2026-01-15T12:00:00Z");
     }
 
     @Test
@@ -232,15 +302,44 @@ class OwnListsTest extends WalletTest {
                 .mapToObj(i -> insert(sender, recipient, "COMPLETED", NOON.plusSeconds(i))).toList();
     }
 
-    /** Straight into the table, because a test here chooses the status and the time. No money moves. */
-    private UUID insert(TestAccount sender, TestAccount recipient, String status, Instant createdAt) {
+    /** A completed one arrives at the moment it was requested. */
+    private UUID insert(TestAccount sender, TestAccount recipient, String status, Instant requestedAt) {
         UUID id = UUID.randomUUID();
+        insert(id, sender, recipient, status, requestedAt);
+        if (status.equals("COMPLETED")) {
+            credit(id, recipient, requestedAt);
+        }
+        return id;
+    }
+
+    /** Straight into the table, because a test here chooses the status and the time. No money moves. */
+    private void insert(UUID id, TestAccount sender, TestAccount recipient, String status, Instant requestedAt) {
         db.sql("""
                 INSERT INTO transfers
                     (id, sender_account_id, recipient_account_id, amount, status, idempotency_key, created_at)
                 VALUES (?, ?, ?, 10.00, ?, ?, ?::timestamptz)""")
-                .params(id, sender.id(), recipient.id(), status, newKey(), createdAt.toString()).update();
-        return id;
+                .params(id, sender.id(), recipient.id(), status, newKey(), requestedAt.toString()).update();
+    }
+
+    private void complete(UUID id, TestAccount recipient, Instant arrivedAt) {
+        db.sql("UPDATE transfers SET status = 'COMPLETED' WHERE id = ?").param(id).update();
+        credit(id, recipient, arrivedAt);
+    }
+
+    private void credit(UUID id, TestAccount account, Instant arrivedAt) {
+        db.sql("""
+                INSERT INTO ledger_entries (transfer_id, account_id, direction, amount, created_at)
+                VALUES (?, ?, 'CREDIT', 10.00, ?::timestamptz)""").params(id, account.id(), arrivedAt.toString()).update();
+    }
+
+    /** The real way, as after fraud's decision. */
+    private void approve(UUID id) {
+        settlements.settle(new FraudDecision(UUID.randomUUID(), UUID.randomUUID(), id, other.id(), mine.id(),
+                new Money(new BigDecimal("10.00")), Decision.APPROVE));
+    }
+
+    private String time(String query, UUID id) {
+        return db.sql(query).param(id).query(OffsetDateTime.class).single().toInstant().toString();
     }
 
     private static void assertList(JsonNode answer, List<UUID> expected, boolean hasMore) {

@@ -20,8 +20,8 @@ public interface TransferService {
     Optional<TransferResponse> find(UUID userId, UUID id);
 
     /**
-     * The newest 20 transfers of this user. A received one appears only once it is completed. Otherwise the recipient
-     * would learn that a payment is being checked, or was refused.
+     * The newest 20 transfers of this user. A received one appears only once it is completed, at the time the money
+     * arrived. Otherwise the recipient would learn that a payment is being checked, was held, or was refused.
      */
     TransferListResponse listNewest(UUID userId);
 }

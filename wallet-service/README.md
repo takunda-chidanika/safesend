@@ -24,8 +24,9 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 - The key is 1 to 64 letters, digits, `-` or `_`. The same key with the same details returns the first transfer. A refused payment does not use up its key.
 - Amounts are text with two decimals. A JSON number is refused.
 - The list of payments shows sent ones in every status, and received ones only once they are `COMPLETED`. Otherwise a recipient would learn that a payment is being checked, or was refused. `hasMore` does not count hidden ones either.
+- `occurredAt` is when a sent payment was requested, or when the money of a received one arrived, taken from the ledger. The time of the request would show the recipient that a payment was held.
 - `direction` is `SENT` or `RECEIVED`, and `accountId` is the customer's own account. A payment between two accounts of one customer appears twice, once in each direction.
-- The newest payment is the one requested last, not the one completed last. Payments of the same moment are ordered by ID.
+- The list is ordered by `occurredAt`, newest first, and payments of the same moment by ID.
 - After a `500`, a `503` or a timeout, send the same request with the same key.
 
 Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-docs`. The load balancer does not open them, so on Linux open the container's own address:
