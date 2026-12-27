@@ -5,6 +5,9 @@ import asyncpg
 MIGRATIONS = Path(__file__).parent / "migrations"
 # Any fixed number works, as long as every fraud service uses the same one.
 _LOCK = 7_201_001
+# For one file. The pool allows a normal query 10 seconds, but a migration can have to read a whole table. If it is
+# stopped, nothing is saved and the next start tries again. The consumer gives the whole start 60 seconds.
+_FILE_SECONDS = 50
 
 
 async def migrate(database: asyncpg.Pool) -> None:
@@ -18,6 +21,6 @@ async def migrate(database: asyncpg.Pool) -> None:
         for file in sorted(MIGRATIONS.glob("*.sql")):
             if file.stem not in applied:
                 async with connection.transaction():
-                    await connection.execute(file.read_text(encoding="utf-8"))
+                    await connection.execute(file.read_text(encoding="utf-8"), timeout=_FILE_SECONDS)
                     await connection.execute("INSERT INTO schema_migrations VALUES ($1, now())", file.stem)
         await connection.execute("SELECT pg_advisory_unlock($1)", _LOCK)

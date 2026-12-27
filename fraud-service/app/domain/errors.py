@@ -10,3 +10,7 @@ class EventRefused(Exception):
     def __init__(self, reason: RefusalReason, text: str) -> None:
         super().__init__(text)
         self.reason = reason
+
+
+class ComparisonUnavailable(Exception):
+    """The database did not give the comparison in time. Trying again later can help."""

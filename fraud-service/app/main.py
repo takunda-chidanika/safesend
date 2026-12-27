@@ -18,8 +18,11 @@ from app.messaging.kafka_dead_letter_publisher import MAX_COPY_BYTES, KafkaDeadL
 from app.messaging.scored_event_publisher import ScoredEventPublisher
 from app.messaging.transfer_consumer import TransferConsumer
 from app.repository.migration_runner import migrate
+from app.repository.postgres_comparison_reader import PostgresComparisonReader
 from app.repository.postgres_decision_store import PostgresDecisionStore
 from app.repository.postgres_refused_event_log import PostgresRefusedEventLog
+from app.service.comparison_service import ComparisonService
+from app.service.impl.comparison_service_impl import ComparisonServiceImpl
 from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImpl
 from app.service.impl.set_aside_event_service_impl import SetAsideEventServiceImpl
 
@@ -58,11 +61,26 @@ async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
         database.terminate()
 
 
+@asynccontextmanager
+async def comparing(settings: Settings) -> AsyncIterator[ComparisonService]:
+    """Comparisons have their own two connections, so a slow one never holds a connection that scoring needs."""
+    database = await asyncpg.create_pool(
+        host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
+        password=settings.db_password, min_size=0, max_size=2, timeout=2, command_timeout=3,
+    )
+    try:
+        yield ComparisonServiceImpl(PostgresComparisonReader(database), settings.fraud_mode)
+    finally:
+        # Does not wait, so stopping takes no longer than before.
+        database.terminate()
+
+
 def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with running(settings) as consumer:
+        async with running(settings) as consumer, comparing(settings) as comparison:
             app.state.is_healthy = consumer.is_healthy
+            app.state.comparison = comparison
             yield
 
     app = FastAPI(title="fraud-service", lifespan=lifespan)
