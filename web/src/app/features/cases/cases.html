@@ -1,0 +1,86 @@
+<h1>Cases</h1>
+<p>
+  These payments wait for a person. The longest held one comes first.
+  <strong>Opening a case is recorded in the audit log, with your user ID.</strong>
+</p>
+
+<div class="bar">
+  <button matButton type="button" (click)="list.reload()">
+    {{ problem() ? 'Try again' : 'Refresh' }}
+  </button>
+  <p role="status">
+    @if (list.hasValue() && !list.isLoading()) {
+      List loaded on {{ list.value().loadedAt | date: time }}. It does not update by itself.
+    }
+  </p>
+</div>
+
+@if (list.isLoading()) {
+  <app-loading label="Loading the open cases..." />
+}
+@if (problem(); as message) {
+  <app-problem-box [message]="message" />
+} @else if (list.hasValue()) {
+  @if (list.value().hasMore) {
+    <p class="more">
+      <strong>There are more cases than shown here.</strong>
+      These are the {{ list.value().rows.length }} that have been held longest. Refresh the list after
+      deciding some of them to see others.
+    </p>
+  }
+  @if (list.value().rows.length) {
+    <!-- With roles, because on a phone the rows become cards and the browser then forgets the table. -->
+    <table role="table" aria-label="Open cases">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Amount</th>
+          <th role="columnheader" scope="col">Score</th>
+          <th role="columnheader" scope="col">Reasons</th>
+          <th role="columnheader" scope="col">Held for</th>
+          <th role="columnheader" scope="col">Details</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        @for (row of list.value().rows; track row.id) {
+          <tr role="row">
+            <td role="cell" class="amount">
+              <span class="label" aria-hidden="true">Amount</span>
+              <strong>{{ row.amount | amount: row.currency }}</strong>
+            </td>
+            <td role="cell">
+              <span class="label" aria-hidden="true">Score</span>
+              {{ row.score ?? 'None, old rule' }}
+            </td>
+            <td role="cell">
+              <span class="label" aria-hidden="true">Reasons</span>
+              <ul>
+                @for (reason of row.reasons; track $index) {
+                  <li>{{ reason }}</li>
+                }
+              </ul>
+            </td>
+            <td role="cell">
+              <span class="label" aria-hidden="true">Held for</span>
+              <div>
+                {{ row.held }}
+                <div class="since">since {{ row.heldSince | date: time }}</div>
+              </div>
+            </td>
+            <td role="cell">
+              <a
+                matButton
+                [routerLink]="['/cases', row.id]"
+                [attr.aria-label]="
+                  'Open case: ' + (row.amount | amount: row.currency) + ', held for ' + row.held
+                "
+                >Open case</a
+              >
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <p class="empty">No payment is waiting for a decision.</p>
+  }
+}

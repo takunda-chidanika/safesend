@@ -1,0 +1,71 @@
+.card {
+  margin-bottom: 16px;
+  padding: 4px 16px 16px;
+  background: var(--safesend-white);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0 0 16px;
+}
+
+dt {
+  color: var(--safesend-muted);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+// One click selects all of it.
+.id {
+  user-select: all;
+}
+
+.note {
+  white-space: pre-wrap;
+}
+
+mat-form-field {
+  width: 100%;
+}
+
+.length {
+  margin: 4px 0 16px;
+  color: var(--safesend-muted);
+
+  strong {
+    color: var(--safesend-error);
+  }
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.outcome {
+  padding: 12px 16px;
+  border-left: 4px solid var(--safesend-navy);
+  background: var(--safesend-light-navy);
+}
+
+@media (max-width: 767px) {
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  dd {
+    margin-bottom: 12px;
+  }
+}

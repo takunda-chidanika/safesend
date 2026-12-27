@@ -44,6 +44,8 @@ export class Session {
   private readonly tabs = new BroadcastChannel('safesend-login');
 
   readonly loggedIn = computed(() => this.claims() !== undefined);
+  /** The ID in the token, as the services see it. Empty as soon as the login ends. */
+  readonly userId = computed(() => this.claims()?.sub);
   /** Empty for a person with both roles or none, because the services refuse both. */
   readonly role = computed<Role | undefined>(() => {
     const roles = this.claims()?.realm_access?.roles ?? [];
