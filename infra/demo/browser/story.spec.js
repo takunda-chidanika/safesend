@@ -2,7 +2,7 @@
 // Run it with infra/demo/story.sh, which first checks that everything it needs is there.
 import { randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { expectNothingStored, expectPath, logIn, pathOf, photograph } from './people.js';
+import { expectNothingStored, expectPath, logIn, open, pathOf, photograph } from './people.js';
 
 const RECIPIENT = '1000000002';
 
@@ -146,12 +146,17 @@ test('the story', async ({ browser }) => {
     // Only the first one: the wallet gets the payment, but the browser never hears of it.
     await customer1.route(isPaymentAddress, async (route) => {
       if (!isPayment(route.request())) return route.fallback();
-      keys.push(route.request().headers()['idempotency-key']);
-      const response = await route.fetch();
-      answers.push((await response.json()).id);
-      if (keys.length > 1) return route.fulfill({ response });
-      expected.push('customer1 /api/transfers Failed to load resource: net::ERR_FAILED');
-      return route.abort();
+      try {
+        keys.push(route.request().headers()['idempotency-key']);
+        const response = await route.fetch();
+        answers.push((await response.json()).id);
+        if (keys.length > 1) return await route.fulfill({ response });
+        expected.push('customer1 /api/transfers Failed to load resource: net::ERR_FAILED');
+        return await route.abort();
+      } catch {
+        // Without the original error, because it quotes the request with its token.
+        throw new Error('the payment could not be passed on to the wallet, or its answer could not be read');
+      }
     });
     await send(customer1, small);
     await expect(customer1.getByRole('heading', { name: 'We do not know if your payment went through' })).toBeVisible();
@@ -186,15 +191,14 @@ test('the story', async ({ browser }) => {
   });
 
   await test.step('customer 1 opens /cases by hand, and lands on the payments', async () => {
-    await customer1.goto('/cases');
+    await open(customer1, '/cases', customer1.getByRole('heading', { name: 'Payments', exact: true }));
     await expectPath(customer1, '/payments');
-    await expect(customer1.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible();
     await expect(customer1.getByRole('link', { name: 'Cases' })).toHaveCount(0);
   });
 
   await test.step('after logging out nothing of customer 1 is left, and a second tab has ended too', async () => {
     const secondTab = await customer1.context().newPage();
-    await secondTab.goto('/payments');
+    await open(secondTab, '/payments', payments(secondTab, held));
     const tabs = [customer1, secondTab];
     for (const tab of tabs) {
       await expect(payments(tab, held)).toHaveCount(1);
@@ -210,8 +214,7 @@ test('the story', async ({ browser }) => {
       await expectNothingStored(tab);
     }
     // Keycloak has forgotten the person too: it asks for the password again.
-    await secondTab.goto('/payments');
-    await expect(secondTab.locator('#password')).toBeVisible();
+    await open(secondTab, '/payments', secondTab.locator('#password'));
   });
 
   await test.step('no errors in the browser, except for the answer that was lost on purpose', () => {

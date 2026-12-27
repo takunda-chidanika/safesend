@@ -5,11 +5,25 @@ import { expect } from '@playwright/test';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** Only the path. The rest of an address can hold a one-time login code, which must not get into a message. */
+/** Only the path. The rest of an address can hold a one-time login code. */
 export const pathOf = (address) => (URL.canParse(address) ? new URL(address).pathname : '');
 
 export const expectPath = (page, path) =>
   expect.poll(() => pathOf(page.url()), { message: `the browser goes to ${path}` }).toBe(path);
+
+/**
+ * Opens a page behind the login. The browser goes to Keycloak and back on the way, with a login code in the address,
+ * and Playwright's messages quote every address. So the original error is dropped. Checks elsewhere do not do this:
+ * if the browser goes to the login page during one of them, only clean-reporter.js keeps the code out.
+ */
+export async function open(page, path, expected) {
+  try {
+    await page.goto(path);
+    await expect(expected).toBeVisible();
+  } catch {
+    throw new Error(`open: ${path} did not show what it should. The browser stopped at ${pathOf(page.url())}`);
+  }
+}
 
 /** From the Keycloak container, which already has it. So it is in no argument, no setting and no file. */
 function passwordFrom(variable) {
