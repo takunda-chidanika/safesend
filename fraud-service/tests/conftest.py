@@ -12,6 +12,7 @@ from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 from testcontainers.core.container import DockerContainer
 
 from app.config.settings import Settings
+from app.enums.mode import Mode
 from tests.door import Door
 from tests.world import PARTITIONS, World
 
@@ -110,6 +111,7 @@ async def world(postgres_port: int, kafka_ports: KafkaPorts, database: asyncpg.P
     unique = uuid4().hex
     kafka = f"127.0.0.1:{kafka_ports.direct}"
     settings = Settings(
+        fraud_mode=Mode.LEGACY,
         db_host="127.0.0.1", db_port=postgres_port, db_name=await database.fetchval("SELECT current_database()"),
         db_user="postgres", db_password=PASSWORD, kafka_bootstrap_servers=kafka,
         requested_topic=f"requested-{unique}", scored_topic=f"scored-{unique}", consumer_group=f"group-{unique}",

@@ -25,6 +25,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 | `NEW` | integer, 0 or more | Every rule that fired, even if the result is `APPROVE` |
 
 - The old rule has no score. `null` says so, while 0 would claim that it scored the payment as safe.
+- When the new rules would approve a payment of 5000.00 or more, fraud makes it `REVIEW` and adds `AMOUNT_AT_OR_OVER_LIMIT` as the last reason, without changing the score.
 - `reasons` is always present. `[]` means no rule fired, so an approval needs no invented "approved" code. `REVIEW` and `BLOCK` need at least one reason.
 - The new rule codes are in section 9 of the brief. For `NEW`, the schema checks only their shape, so a new rule does not break old consumers. Show an unknown code as it is, and never fail on it.
 - For `OLD`, the schema allows only the reasons in the table. The old rule is fixed, so anything else is a bug.
