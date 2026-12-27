@@ -24,6 +24,8 @@ A container reaches only those it shares a network with. So the gateways cannot 
 
 **The admin console is closed on the published port**, as ADR 0006 requires. Admin work is done inside the Keycloak container, see `infra/keycloak/README.md`.
 
+**The web app** is served by NGINX as well. Its pages, the API and the login then share one address, so the browser needs no exceptions for calls between addresses. The finished files are part of the NGINX image, and nobody needs Node to run SafeSend. Only the known pages and files are served, with the browser rules from ADR 0012.
+
 **Rate limits:** one for `/api/` and a stricter one for login. They slow down password guessing and floods of fake tokens.
 
 **The limits:**

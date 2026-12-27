@@ -44,6 +44,10 @@ docker compose up -d --build --wait
 
 Then add the demo customers again with the `psql` command above. A new installation does not need this.
 
+**Once, if you started SafeSend before it had a web app**, import the login settings again with the three commands in `infra/keycloak/README.md`. Until then the login page keeps its old look, and logging out can end on an error page. Everyone must log in again. Payments and cases stay.
+
+Then open `http://localhost:8080`. `customer1` and `customer2` log in with the password that you set as `DEMO_CUSTOMER_PASSWORD`, and `analyst1` with `DEMO_ANALYST_PASSWORD`.
+
 To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run `docker compose up -d --build --wait` again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running.
 
 ## What is open
@@ -52,11 +56,12 @@ One published port, `http://localhost:8080`, for your own computer only:
 
 | Address | What it is |
 |---|---|
+| `/`, `/payments`, `/cases`, `/terms` and `/privacy` | The web app and its files. The pages need no token, the data in them does |
 | `/api/transfers`, `/api/transfers/{id}` and `/api/accounts/{id}` | Payments. Every call needs a customer's token |
 | `/api/cases?status=OPEN`, `/api/cases/{id}` and `/api/cases/{id}/resolve` | Held payments. Every call needs an analyst's token |
 | `/auth/realms/safesend/...` and `/auth/resources/` | Login, only the addresses it needs |
 
-Everything else on this port answers `404`, also `/` until the web app exists. The Keycloak admin console is closed there on purpose, see `infra/keycloak/README.md`. On Linux, a program on your own computer can still open the containers directly, past the load balancer. ADR 0007 explains this limit. Use `localhost` and not `127.0.0.1`, which is refused.
+Everything else on this port answers `404`. The Keycloak admin console is closed there on purpose, see `infra/keycloak/README.md`. On Linux, a program on your own computer can still open the containers directly, past the load balancer. ADR 0007 explains this limit. Use `localhost` and not `127.0.0.1`, which is refused.
 
 ## Pay 100.00 with curl
 
