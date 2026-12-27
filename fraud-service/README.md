@@ -55,7 +55,7 @@ The reasons are in `documentation/adr/0005-save-publish-commit.md`.
 
 ## When an event cannot be processed
 
-Only its partition waits. The log says `will be tried again`, with the topic, partition and offset.
+Only its partition waits. The log says `will be tried again`, with the topic, partition and offset. The one exception is a copy that Kafka does not confirm, for example because `fraud.dead-letter` does not exist: then every attempt can hold up all partitions for up to 15 seconds. So create the topics before starting this version.
 
 | What went wrong | What happens |
 |---|---|
