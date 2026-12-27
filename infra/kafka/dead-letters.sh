@@ -19,5 +19,41 @@ if [ -z "$(docker compose ps -q --status running kafka)" ]; then
   echo "Kafka is not running. Start it with: docker compose up -d --wait kafka" >&2
   exit 1
 fi
-# The program goes in as an argument, because standard input carries the answer to the question before --all.
-exec docker compose --progress quiet run --rm --no-deps -T fraud python -c "$(< infra/kafka/dead_letters.py)" "$@"
+
+container="safesend-dead-letters-$$-$RANDOM"
+trap 'docker rm -f "$container" > /dev/null 2>&1 || true' EXIT
+# The second of waiting is for Docker, which may still be creating the container.
+trap 'echo "Stopped. If it was sending, some events may have been sent; sending them again is safe." >&2; sleep 1; exit 130' HUP INT TERM
+
+# Runs dead_letters.py, prints what it printed, and sets code and last_line. In a CI run, "docker compose run" once
+# showed nothing of what the program prints. The cause is not known. So this does not listen to the running container:
+# it reads the output that Docker stored, after the end, and the program's last line proves that nothing is missing.
+# Arguments: the offset that a yes was given for, or nothing, and then those of the program.
+run() {
+  local confirmed_before=$1 output
+  shift
+  docker compose --progress quiet run -d --no-deps -T --name "$container" -e CONFIRMED_BEFORE="$confirmed_before" \
+    fraud python -c "$(< infra/kafka/dead_letters.py)" "$@" < /dev/null > /dev/null
+  code=$(docker wait "$container")
+  output=$(docker logs "$container")
+  docker rm -f "$container" > /dev/null
+  last_line=${output##*$'\n'}
+  if [[ ! "$last_line" =~ ^==\ (complete|ask\ [0-9]+)$ ]]; then
+    [ -z "$output" ] || printf '%s\n' "$output"
+    echo "ERROR: the output is incomplete. If this was a replay, events may have been sent; sending them again is safe." >&2
+    exit 1
+  fi
+  printf '%s' "${output%"$last_line"}"
+}
+
+run '' "$@"
+if [[ "$last_line" == '== ask '* ]]; then
+  echo "Was the cause repaired? Type yes to send:"
+  if ! IFS= read -r answer || [ "$answer" != yes ]; then
+    echo "Nothing was sent."
+    exit 1
+  fi
+  echo "Sending. The result comes at the end."
+  run "${last_line#== ask }" "$@"
+fi
+exit "$code"
