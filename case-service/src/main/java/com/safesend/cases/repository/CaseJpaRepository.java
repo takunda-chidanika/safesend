@@ -31,6 +31,10 @@ interface CaseJpaRepository extends Repository<CaseEntity, UUID> {
 
     Optional<CaseEntity> findById(UUID id);
 
+    /** Waits for another transaction that is deciding about this case, and then sees what it decided. */
+    @Query(value = "SELECT * FROM cases WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<CaseEntity> lockById(UUID id);
+
     Optional<CaseEntity> findByTransferId(UUID transferId);
 
     List<CaseEntity> findByStatusOrderByHeldSinceAscIdAsc(CaseStatus status, Limit limit);

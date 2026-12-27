@@ -32,11 +32,19 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** One service with real PostgreSQL and Kafka, shared by every test class. Each test uses its own payments. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+/**
+ * One service with real PostgreSQL and Kafka, shared by every test class. Each test uses its own payments. The relay's
+ * timer is set to a day, so a test decides when events are sent.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "cases.relay.delay=1d",
+        "spring.kafka.producer.properties[max.block.ms]=3000",
+        "spring.kafka.producer.properties[request.timeout.ms]=2000",
+        "spring.kafka.producer.properties[delivery.timeout.ms]=3000"})
 public abstract class CaseTest {
 
     protected static final String SCORED = "transfer.scored";
+    protected static final String RESOLVED = "case.resolved";
     protected static final int PARTITIONS = 6;
     protected static final String ISSUER_PROPERTY = "spring.security.oauth2.resourceserver.jwt.issuer-uri";
     protected static final String KEYS_PROPERTY = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri";
@@ -60,7 +68,8 @@ public abstract class CaseTest {
         KAFKA.start();
         // As in infra/kafka/create-topics.sh. Left to the broker, the topic would get a single partition.
         try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1))).all().toCompletionStage()
+            admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1),
+                    new NewTopic(RESOLVED, PARTITIONS, (short) 1))).all().toCompletionStage()
                     .toCompletableFuture().join();
         }
     }
@@ -121,6 +130,38 @@ public abstract class CaseTest {
         }
     }
 
+    /** Decides as the analyst who is logged in. */
+    protected HttpResponse<String> resolve(UUID caseId, String decision, String note) {
+        return resolve(caseId, decision, note, analystToken());
+    }
+
+    protected HttpResponse<String> resolve(UUID caseId, String decision, String note, String token) {
+        return post(caseId, JSON.writeValueAsString(Map.of("decision", decision, "note", note)), token);
+    }
+
+    protected HttpResponse<String> post(UUID caseId, String body, String token) {
+        return send(as(token, uri("/api/cases/" + caseId + "/resolve")).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
+    protected String status(UUID caseId) {
+        return db.sql("SELECT status FROM cases WHERE id = ?").param(caseId).query(String.class).single();
+    }
+
+    protected String senderOf(UUID caseId) {
+        return db.sql("SELECT sender_account_id::text FROM cases WHERE id = ?").param(caseId).query(String.class).single();
+    }
+
+    protected int notesOf(UUID caseId) {
+        return db.sql("SELECT count(*) FROM case_notes WHERE case_id = ?").param(caseId).query(Integer.class).single();
+    }
+
+    /** The events about this case that were saved, oldest first. Each test case has its own sender. */
+    protected List<String> events(UUID caseId) {
+        return db.sql("SELECT payload FROM outbox WHERE message_key = ? ORDER BY id").param(senderOf(caseId))
+                .query(String.class).list();
+    }
+
     protected HttpResponse<String> get(String path) {
         return get(path, analystToken());
     }
@@ -144,7 +185,7 @@ public abstract class CaseTest {
     /** Another case service on the same database. */
     protected static ConfigurableApplicationContext startService(String... properties) {
         return new SpringApplicationBuilder(CaseApplication.class).run(Stream.concat(Stream.of(
-                "--server.port=0", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                "--server.port=0", "--cases.relay.delay=1d", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties)).toArray(String[]::new));
     }

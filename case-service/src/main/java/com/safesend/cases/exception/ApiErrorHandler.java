@@ -1,6 +1,9 @@
 package com.safesend.cases.exception;
 
-import java.util.UUID;
+import com.safesend.cases.domain.CaseRefused;
+import com.safesend.cases.domain.InvalidNote;
+import com.safesend.cases.enums.RefusalReason;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -14,6 +17,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -24,6 +28,21 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 class ApiErrorHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);
+
+    @ExceptionHandler
+    ProblemDetail refused(CaseRefused refused) {
+        ProblemDetail problem = refused.reason() == RefusalReason.CASE_NOT_FOUND
+                ? problem(HttpStatus.NOT_FOUND, "Case not found")
+                : problem(HttpStatus.CONFLICT, "Someone has already decided about this case. Read it to see how.");
+        problem.setProperty("code", refused.reason());
+        return problem;
+    }
+
+    @ExceptionHandler
+    ProblemDetail badNote(InvalidNote error) {
+        log.info("Request answered with 400, {}", error.getClass().getSimpleName());
+        return invalid(List.of("note " + error.getMessage()));
+    }
 
     /** Spring's own header says what exactly is wrong with the token, and names the service's internal address. */
     @ExceptionHandler
@@ -53,13 +72,21 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Try again later.");
     }
 
-    /** The only typed values are the case ID and the status. Spring's own message would repeat what was sent. */
+    /** Only names and fixed messages, because the rejected value may hold anything. */
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException error,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        ProblemDetail problem = invalid(error.getFieldErrors().stream()
+                .map(field -> field.getField() + " " + field.getDefaultMessage()).sorted().toList());
+        return handleExceptionInternal(error, problem, headers, status, request);
+    }
+
+    /** The only typed value is the case ID. Spring's own message would repeat what was sent. */
     @Override
     protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException error, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
-        String detail = error.getRequiredType() == UUID.class
-                ? "The ID in the address must be a UUID" : "This status does not exist";
-        return handleExceptionInternal(error, problem(HttpStatus.BAD_REQUEST, detail), headers, status, request);
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "The ID in the address must be a UUID");
+        return handleExceptionInternal(error, problem, headers, status, request);
     }
 
     @Override
@@ -67,6 +94,12 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
             HttpStatusCode status, WebRequest request) {
         log.info("Request answered with {}, {}", status.value(), error.getClass().getSimpleName());
         return super.handleExceptionInternal(error, body, headers, status, request);
+    }
+
+    private static ProblemDetail invalid(List<String> errors) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "The request is not valid");
+        problem.setProperty("errors", errors);
+        return problem;
     }
 
     private static ProblemDetail problem(HttpStatus status, String detail) {

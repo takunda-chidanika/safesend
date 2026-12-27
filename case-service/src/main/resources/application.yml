@@ -13,11 +13,23 @@ spring:
         header: API-Version
       # For callers that send no version. Never raise it, because that would change the API under them.
       default: 1
+  jackson:
+    deserialization:
+      # A misspelt or unknown field in a request is an error, not something to ignore.
+      fail-on-unknown-properties: true
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
   kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Milliseconds. The relay waits at most this long for one event, then tries it again.
+        max.block.ms: 10000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
     consumer:
       # Its own group, so that this service and the wallet both get every decision.
       group-id: case-service
@@ -37,6 +49,10 @@ spring:
 
 springdoc:
   default-produces-media-type: application/json
+
+cases:
+  relay:
+    delay: 500ms
 
 management:
   endpoints:

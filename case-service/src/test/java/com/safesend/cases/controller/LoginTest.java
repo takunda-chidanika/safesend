@@ -245,13 +245,21 @@ class LoginTest extends CaseTest {
             assertThat(send(as(token, uri(address)).method("HEAD", BodyPublishers.noBody()).build()).statusCode())
                     .isEqualTo(403);
         }
+        for (String method : List.of("HEAD", "GET", "PUT")) {
+            assertThat(send(as(token, uri("/api/cases/" + opened + "/resolve")).method(method, BodyPublishers.noBody())
+                    .build()).statusCode()).isEqualTo(403);
+        }
 
+        assertThat(status(opened)).isEqualTo("OPEN");
         assertThat(auditedBy(analyst)).containsExactly(
-                new Audit(analyst.toString(), "LIST_CASES", "USER", analyst, "REFUSED", reason),
-                new Audit(analyst.toString(), "READ_CASE", "USER", analyst, "REFUSED", reason),
-                new Audit(analyst.toString(), "LIST_CASES", "USER", analyst, "REFUSED", reason),
-                new Audit(analyst.toString(), "READ_CASE", "USER", analyst, "REFUSED", reason));
+                refusal("LIST_CASES", reason), refusal("READ_CASE", reason), refusal("RESOLVE_CASE", reason),
+                refusal("LIST_CASES", reason), refusal("READ_CASE", reason),
+                refusal("RESOLVE_CASE", reason), refusal("RESOLVE_CASE", reason), refusal("RESOLVE_CASE", reason));
         assertThat(output.getAll()).doesNotContain(token);
+    }
+
+    private Audit refusal(String action, String reason) {
+        return new Audit(analyst.toString(), action, "USER", analyst, "REFUSED", reason);
     }
 
     /** The address may hold anything, so it must not become the name of the action. */
@@ -276,6 +284,7 @@ class LoginTest extends CaseTest {
                 assertThat(response.body()).doesNotContain("5000.00", "cases\":");
             }
         });
+        assertThat(status(opened)).isEqualTo("OPEN");
     }
 
     @Test
@@ -299,7 +308,9 @@ class LoginTest extends CaseTest {
 
     private List<HttpRequest.Builder> everyCall() {
         return List.of(HttpRequest.newBuilder(uri("/api/cases?status=OPEN")),
-                HttpRequest.newBuilder(uri("/api/cases/" + opened)));
+                HttpRequest.newBuilder(uri("/api/cases/" + opened)),
+                HttpRequest.newBuilder(uri("/api/cases/" + opened + "/resolve")).header("Content-Type", "application/json")
+                        .POST(BodyPublishers.ofString("{\"decision\":\"APPROVE\",\"note\":\"Checked\"}")));
     }
 
     private static void assertUnauthorized(HttpResponse<String> response) {

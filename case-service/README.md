@@ -1,12 +1,12 @@
 # Case service
 
-Shows analysts the payments that wait for a person. When fraud answers `REVIEW`, this service opens one case for that payment. Analysts can list the open cases and read one.
+Shows analysts the payments that wait for a person. When fraud answers `REVIEW`, this service opens one case for that payment. Analysts can list the open cases, read one, and approve or reject the payment. The wallet then moves or releases the money.
 
-> **Not in Docker Compose yet, and a case cannot be decided yet.** Approving and rejecting comes next, and then the gateway and Compose. Until then the money of a held payment stays reserved.
+> **Not in Docker Compose yet, and the gateway does not pass its calls on yet.** Until then the money of a held payment stays reserved.
 >
 > **Publish no port for this service.** There is no HTTPS, and health and the API documentation are open to anyone who can reach it.
 >
-> **Kafka has no login.** Any container on the `data` network could publish a decision. The audit actor `fraud-service` is therefore assumed, not verified.
+> **Kafka has no login.** Any container on the `data` network could publish a decision, of fraud or of an analyst. The audit actor `fraud-service` is therefore assumed, not verified.
 
 ## API
 
@@ -14,15 +14,52 @@ Shows analysts the payments that wait for a person. When fraud answers `REVIEW`,
 |---|---|---|
 | `GET /api/cases?status=OPEN` | `200`, the longest held payment first | `400`, `401`, `403`, `503` |
 | `GET /api/cases/{id}` | `200` with all details and reasons | `400`, `401`, `403`, `404`, `503` |
+| `POST /api/cases/{id}/resolve` | `200` with the decided case | `400`, `401`, `403`, `404`, `409`, `503` |
+
+```json
+{ "decision": "APPROVE", "note": "The customer confirmed it by phone" }
+```
 
 - The list has at most 100 cases. `hasMore` says whether there are others. It shows no account or transfer IDs, because reading the list is not recorded.
 - `heldSince` is when fraud sent the payment to a person, and it decides the order. `openedAt` is when this service opened the case. After a long stop the events are read side by side, so that order would say nothing about who waits longest.
-- `status` is required. `OPEN` is the only status so far, and anything else gets `400`.
+- `status` is required. Only `OPEN` can be listed, and anything else gets `400`. A decided case can still be read by its ID.
 - `score` is `null` when the old rule decided, because that rule has no score. A reason code that this service does not know is shown as it is.
 - Amounts are text with two decimals.
 - `API-Version: 1` chooses the version. Without the header it is 1, and an unknown version gets `400`.
 
 Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-docs`.
+
+## Deciding
+
+- **`APPROVE` or `REJECT`, with a note of 1 to 500 characters, at least one of them visible.** Spaces around the note are removed. Numbers instead of text, and unknown fields, get `400`.
+- **A decision is final**, because the money may already have moved. The database refuses a change as well.
+- **Two analysts at once:** the case is locked, so the first one decides. The second waits and then gets `409` with the code `ALREADY_RESOLVED`.
+- **After a `500`, a `503` or a timeout, send the same request again.** The same analyst with the same decision and note gets the same answer, and nothing happens twice. Another note or decision gets `409`.
+- `200` means that the decision is saved, not that the wallet has already moved the money.
+
+**A note with an account number is refused.** Account numbers have 10 digits, so this is refused:
+
+| Refused | Example |
+|---|---|
+| 10 digits in a row, also next to letters | `1000000002` |
+| Neighbouring groups that add up to 10 digits, with any number of spaces or hyphens between them | `1000 000 002`, `1000-000-002` |
+
+- People often write long numbers in groups, so checking only for 10 digits in a row would miss them. A phone number such as `082 555 1234` is refused too, which is right, because it is personal data. Some harmless numbers next to each other are also refused, and the analyst can then write them apart, for example with a comma.
+- A date such as `2026-12-27 14:30` is allowed. Numbers with 9 or 11 digits are too.
+- This stops mistakes. It does not stop someone who hides a number, for example with dots or words.
+- **A note is only in the table `case_notes`** and in the answer for that one case. It is never in the list, a log, an event or the audit log. A refused note is not repeated either.
+- **A note cannot be deleted without its case**, because a decision without its reason proves nothing.
+- The rules apply only when a note is written. A stored note is always shown as it is.
+
+## Telling the wallet
+
+The case, the note, the audit entry and the event `case.resolved` are saved in one transaction. The event waits in the table `outbox`, and a relay sends it to Kafka. So a decision is never lost while Kafka is down, and never sent if it was not saved.
+
+- One relay is active at a time, even with several copies of this service. If it stops between sending and marking, the event is sent again with the same `eventId`, and the wallet ignores the repeat. If sending fails, the relay stops and tries the same event again. It never skips one.
+- **Two events of one sender can leave in the other order.** The wallet prevents that for its own events with the lock on the sender's account, which does not exist here. It does no harm: each payment has one case and each case one event, so two events are always about two different payments.
+- The event names the analyst's user ID, because the wallet's audit log needs it. It never says that a note exists.
+
+The reasons are in `documentation/adr/0003-outbox.md`.
 
 ## Login
 
@@ -65,9 +102,11 @@ The reasons are the same as in `documentation/adr/0004-apply-each-decision-once.
 |---|---|---|
 | `OPEN_CASE` | `OPENED` or `REPLAYED` | `fraud-service` |
 | `READ_CASE` | `ALLOWED`, or `REFUSED` with `CASE_NOT_FOUND` | The analyst's user ID |
-| `LIST_CASES`, `READ_CASE` or `OTHER` | `REFUSED` with `WRONG_ROLE` or `CONFLICTING_ROLES` | The caller's user ID |
+| `RESOLVE_CASE` | `APPROVED`, `REJECTED` or `REPLAYED`, or `REFUSED` with `CASE_NOT_FOUND` or `ALREADY_RESOLVED` | The analyst's user ID |
+| `LIST_CASES`, `READ_CASE`, `RESOLVE_CASE` or `OTHER` | `REFUSED` with `WRONG_ROLE` or `CONFLICTING_ROLES` | The caller's user ID |
 
 - **Reading a case is recorded before it is shown**, because staff then see someone else's payment. If the entry cannot be saved, the answer is `500` and not the case.
+- A decision and its entry are saved together. If the entry cannot be saved, nothing is decided.
 - A refusal that cannot be recorded is also a `500`, never access.
 - Entries about an existing case carry the payment's correlation ID, so everything about one payment can be found together.
 - Not in it: the list, malformed input, and requests without a valid token. Those go to the technical log.

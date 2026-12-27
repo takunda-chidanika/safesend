@@ -7,20 +7,45 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.LoggingProducerListener;
+import org.springframework.kafka.support.ProducerListener;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.ExponentialBackOff;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.type.LogicalType;
 
 @Configuration
 @OpenAPIDefinition(info = @Info(title = "SafeSend cases", version = "1",
         description = "Demo, no real money. Every call needs an access token of an analyst."))
 @SecurityScheme(name = "token", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
+@EnableScheduling
 class CaseConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(CaseConfiguration.class);
+
+    /** By default Jackson quietly turns a number into text, so the number 1000000002 would pass as a note. */
+    @Bean
+    JsonMapperBuilderCustomizer textMustBeText() {
+        return builder -> builder.withCoercionConfig(LogicalType.Textual, text -> text
+                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail));
+    }
+
+    /** The default listener writes the event into the log when sending fails. */
+    @Bean
+    ProducerListener<Object, Object> failuresWithoutPayload() {
+        var listener = new LoggingProducerListener<Object, Object>();
+        listener.setIncludeContents(false);
+        return listener;
+    }
 
     /**
      * Tries a failed event again until it works. By default Spring gives up after ten attempts, and at once for some
