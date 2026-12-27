@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Self
+from urllib.parse import urlsplit
 
 from app.enums.mode import Mode
 
@@ -18,6 +19,10 @@ class Settings:
     db_user: str
     db_password: str = field(repr=False)
     kafka_bootstrap_servers: str
+    # The name inside every token. It is only compared, because this service cannot reach the browser's address.
+    jwt_issuer: str
+    # Where Keycloak's public keys are fetched.
+    jwt_keys_url: str
     # Fixed names. They are fields only so that each test can use its own.
     requested_topic: str = "transfer.requested"
     scored_topic: str = "transfer.scored"
@@ -34,12 +39,14 @@ class Settings:
             db_user=_required(environment, "DB_USER"),
             db_password=_required(environment, "DB_PASSWORD"),
             kafka_bootstrap_servers=_required(environment, "KAFKA_BOOTSTRAP_SERVERS"),
+            jwt_issuer=_required(environment, "JWT_ISSUER"),
+            jwt_keys_url=_web_address(_required(environment, "JWT_KEYS_URL")),
         )
 
 
 def _required(environment: Mapping[str, str], name: str) -> str:
     value = environment.get(name)
-    if not value:
+    if not value or value.isspace():
         raise SettingsError(f"{name} is required")
     return value
 
@@ -56,3 +63,14 @@ def _port(text: str) -> int:
     if not text.isdecimal() or not 1 <= int(text) <= 65535:
         raise SettingsError("DB_PORT must be a port number")
     return int(text)
+
+
+def _web_address(text: str) -> str:
+    try:
+        address = urlsplit(text)
+        is_valid = address.scheme in ("http", "https") and bool(address.hostname)
+    except ValueError:
+        is_valid = False
+    if not is_valid:
+        raise SettingsError("JWT_KEYS_URL must be a web address")
+    return text

@@ -21,10 +21,8 @@ from app.enums.decision import Decision
 from app.enums.mode import Mode
 from app.main import comparing, create_app, running
 from app.repository import postgres_comparison_reader
-from app.repository.migration_runner import migrate
 from app.repository.postgres_comparison_reader import COUNT_DECISIONS, PostgresComparisonReader
 from app.service.impl.comparison_service_impl import ComparisonServiceImpl
-from tests.conftest import PASSWORD
 from tests.door import Door
 from tests.events import requested
 from tests.world import World, eventually
@@ -65,13 +63,6 @@ async def save(
 
 async def compare(database: asyncpg.Pool, mode: Mode = Mode.SHADOW) -> Comparison:
     return await ComparisonServiceImpl(PostgresComparisonReader(database), mode).compare()
-
-
-@pytest.fixture
-async def saved(database: asyncpg.Pool) -> asyncpg.Pool:
-    """A database with the tables of the service."""
-    await migrate(database)
-    return database
 
 
 # --- The numbers
@@ -240,15 +231,6 @@ async def test_the_comparison_can_only_read(saved: asyncpg.Pool, monkeypatch: py
 
 
 @pytest.fixture
-async def settings(postgres_port: int, saved: asyncpg.Pool) -> Settings:
-    """Kafka does not answer here. The comparison must not need it."""
-    return Settings(
-        fraud_mode=Mode.SHADOW, db_host="127.0.0.1", db_port=postgres_port,
-        db_name=await saved.fetchval("SELECT current_database()"), db_user="postgres", db_password=PASSWORD,
-        kafka_bootstrap_servers="127.0.0.1:1")
-
-
-@pytest.fixture
 async def door(postgres_door: Door) -> AsyncIterator[Door]:
     await postgres_door.open()
     yield postgres_door
@@ -259,7 +241,7 @@ async def door(postgres_door: Door) -> AsyncIterator[Door]:
 async def test_a_slow_comparison_is_given_up_and_the_next_one_works(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ):
-    async with comparing(settings) as comparison:
+    async with comparing(settings) as (_, comparison):
         with monkeypatch.context() as patch:
             patch.setattr(postgres_comparison_reader, "COUNT_DECISIONS", SLOW_QUERY)
             async with asyncio.timeout(8):
@@ -270,7 +252,7 @@ async def test_a_slow_comparison_is_given_up_and_the_next_one_works(
 
 
 async def test_a_database_that_stops_answering_is_given_up_and_used_again_later(settings: Settings, door: Door):
-    async with comparing(replace(settings, db_port=door.port)) as comparison:
+    async with comparing(replace(settings, db_port=door.port)) as (_, comparison):
         await comparison.compare()
         door.freeze()
         # One uses the open connection, one needs a new one, and one has to wait.
@@ -294,7 +276,7 @@ async def test_a_database_that_stops_answering_during_the_second_query_is_given_
         return await saved.fetchval(
             "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'transfer_history'::regclass AND NOT granted)")
 
-    async with comparing(replace(settings, db_port=door.port)) as comparison, saved.acquire() as other:
+    async with comparing(replace(settings, db_port=door.port)) as (_, comparison), saved.acquire() as other:
         async with other.transaction():
             await other.execute("LOCK TABLE transfer_history")
             started = time.monotonic()
@@ -330,7 +312,7 @@ async def test_payments_are_scored_while_comparisons_hang(world: World, monkeypa
     monkeypatch.setattr("app.main.COMPARISON_QUERY_SECONDS", 60)
     settings = replace(world.settings, fraud_mode=Mode.SHADOW)
     first, second = requested(), requested()
-    async with running(settings), comparing(settings) as comparison:
+    async with running(settings), comparing(settings) as (_, comparison):
         await world.send(first)
         await world.wait_for(first)
         monkeypatch.setattr(postgres_comparison_reader, "COUNT_DECISIONS", SLOW_QUERY)

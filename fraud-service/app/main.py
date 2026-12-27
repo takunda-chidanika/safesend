@@ -10,9 +10,13 @@ import asyncpg
 import uvicorn
 from fastapi import FastAPI
 
+from app.client.keycloak_keys import KeycloakKeys
+from app.client.keycloak_token_checker import KeycloakTokenChecker
 from app.config.logs import configure_logging
 from app.config.settings import Settings, SettingsError
-from app.controller.health import router
+from app.controller import comparison as comparison_controller
+from app.controller import health
+from app.exception.problem_handlers import add_problem_details
 from app.messaging.confirmed_producer import ConfirmedProducer
 from app.messaging.kafka_dead_letter_publisher import MAX_COPY_BYTES, KafkaDeadLetterPublisher
 from app.messaging.scored_event_publisher import ScoredEventPublisher
@@ -20,14 +24,18 @@ from app.messaging.transfer_consumer import TransferConsumer
 from app.repository.migration_runner import migrate
 from app.repository.postgres_comparison_reader import PostgresComparisonReader
 from app.repository.postgres_decision_store import PostgresDecisionStore
+from app.repository.postgres_refused_access_log import PostgresRefusedAccessLog
 from app.repository.postgres_refused_event_log import PostgresRefusedEventLog
+from app.service.comparison_access_service import ComparisonAccessService
 from app.service.comparison_service import ComparisonService
+from app.service.impl.comparison_access_service_impl import ComparisonAccessServiceImpl
 from app.service.impl.comparison_service_impl import ComparisonServiceImpl
 from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImpl
 from app.service.impl.set_aside_event_service_impl import SetAsideEventServiceImpl
 
 PORT = 8000
-# Docker kills the container after 10 seconds. This and closing two Kafka clients (2 seconds each) stay below that.
+# Docker kills the container after 10 seconds. These two and closing two Kafka clients (2 seconds each) stay below that.
+REQUEST_STOP_SECONDS = 1
 STOP_SECONDS = 4
 COMPARISON_QUERY_SECONDS = 2
 
@@ -63,30 +71,41 @@ async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
 
 
 @asynccontextmanager
-async def comparing(settings: Settings) -> AsyncIterator[ComparisonService]:
+async def comparing(settings: Settings) -> AsyncIterator[tuple[ComparisonAccessService, ComparisonService]]:
     """Comparisons have their own two connections, so a slow one never holds a connection that scoring needs."""
+    keys = KeycloakKeys(settings.jwt_keys_url)
     database = await asyncpg.create_pool(
         host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
         password=settings.db_password, min_size=0, max_size=2, timeout=2,
         command_timeout=COMPARISON_QUERY_SECONDS,
     )
     try:
-        yield ComparisonServiceImpl(PostgresComparisonReader(database), settings.fraud_mode)
+        yield (
+            ComparisonAccessServiceImpl(
+                KeycloakTokenChecker(keys, settings.jwt_issuer), PostgresRefusedAccessLog(database)),
+            ComparisonServiceImpl(PostgresComparisonReader(database), settings.fraud_mode))
     finally:
-        # Does not wait, so stopping takes no longer than before.
+        # Neither waits, so stopping takes no longer than before.
+        keys.close()
         database.terminate()
 
 
 def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with running(settings) as consumer, comparing(settings) as comparison:
+        async with running(settings) as consumer, comparing(settings) as (access, comparison):
             app.state.is_healthy = consumer.is_healthy
+            app.state.access = access
             app.state.comparison = comparison
             yield
 
-    app = FastAPI(title="fraud-service", lifespan=lifespan)
-    app.include_router(router)
+    # The pages /docs and /redoc load scripts from the internet. The description itself, /openapi.json, stays open as in
+    # the other services. redirect_slashes would answer another spelling of an address with a redirect.
+    app = FastAPI(
+        title="fraud-service", lifespan=lifespan, docs_url=None, redoc_url=None, redirect_slashes=False)
+    app.include_router(health.router)
+    app.include_router(comparison_controller.router)
+    add_problem_details(app)
     return app
 
 
@@ -97,7 +116,8 @@ def main() -> None:
     except SettingsError as error:
         sys.exit(f"The fraud service does not start: {error}")
     # In the container every interface is needed. Compose publishes no port.
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=PORT, access_log=False, log_config=None)
+    uvicorn.run(create_app(settings), host="0.0.0.0", port=PORT, access_log=False, log_config=None,
+                timeout_graceful_shutdown=REQUEST_STOP_SECONDS)
 
 
 if __name__ == "__main__":

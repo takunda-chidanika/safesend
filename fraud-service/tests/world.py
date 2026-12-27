@@ -8,7 +8,7 @@ from typing import Any
 
 import asyncpg
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, ConsumerRecord, TopicPartition
-from aiokafka.admin import AIOKafkaAdminClient
+from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
 from app.config.settings import Settings
 from tests.events import encode
@@ -38,6 +38,11 @@ class World:
 
     def __post_init__(self) -> None:
         self._written: list[ConsumerRecord] = []
+
+    async def create_topics_if_missing(self, *names: str) -> None:
+        """For the real names, which are the same in every test."""
+        missing = set(names) - set(await self.admin.list_topics())
+        await self.admin.create_topics([NewTopic(name, 1, 1) for name in missing])
 
     async def send(self, event: dict[str, Any] | bytes | None, partition: int = 0, key: bytes | None = b"key") -> int:
         value = encode(event) if isinstance(event, dict) else event
