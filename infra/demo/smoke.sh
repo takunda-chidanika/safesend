@@ -277,8 +277,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 [[ "$served" == *gateway-1* && "$served" == *gateway-2* ]] && ok "gateways: both answer" \
   || bad "gateways: expected answers from both, but got them from:${served:- none}"
+call "" GET /
+[ "$code" = 200 ] && [[ "$answer" == *"<app-root"* ]] && ok "web app: / shows it, without a token" \
+  || bad "web app: / gave ${code:-no answer}, expected 200 and the page of the app"
 # With a customer's token, so that a 404 cannot hide a missing login.
-for path in / /actuator/health /swagger-ui/index.html /v3/api-docs /api/../actuator/health /auth/admin/ /auth/admin/master/console/ \
+for path in /index.html /nothing /actuator/health /swagger-ui/index.html /v3/api-docs /api/../actuator/health /auth/admin/ /auth/admin/master/console/ \
   /auth/realms/master/protocol/openid-connect/token /auth/realms/safesend/account/ /auth/realms/safesend/clients-registrations/default \
   /auth/health/ready /auth/metrics /auth/resources/../admin/ /auth/resources/%2e%2e/admin/ /auth//admin/; do
   call "$customer_1_token" GET "$path"
