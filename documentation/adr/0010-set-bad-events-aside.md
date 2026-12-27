@@ -1,6 +1,6 @@
 # 10. Set bad events aside, but never because of an outage
 
-**Status:** accepted, 27 December 2026. Built in steps: the topics and the command to replay events exist. The wallet, the case service and fraud follow, each in its own pull request. Until then a service tries a bad event again without end, as ADRs 0004 and 0005 describe.
+**Status:** accepted, 27 December 2026. Built in steps: the topics, the command to replay events and the wallet do this. The case service and fraud follow, each in its own pull request. Until then such a service tries a bad event again without end, as ADRs 0004 and 0005 describe.
 
 **Context:** one event that a service cannot use holds up every payment behind it in its partition, about a sixth of the senders. After 7 days Kafka deletes it, and those behind it. Nothing in the audit log says that it was refused.
 
@@ -43,6 +43,6 @@ No transaction covers PostgreSQL and Kafka. In this order a stop at any point re
 - **Fraud's history has a gap:** later payments of the same sender are scored without the one that was set aside.
 - **Order is lost for a replayed event.** It arrives after newer ones of the same sender.
 - **A position is unique only while Kafka keeps its offsets.** If Kafka's volume is lost but the databases are kept, offsets start again at 0. A new bad event at an old position is then set aside without an audit entry of its own, because that position already has one. So reset both together, as `docker compose down -v` does.
-- **A replay is not in any audit log.** The command belongs to no service, so nothing records who ran it.
+- **A replay is not in any audit log.** The command belongs to no service, so nothing records who ran it. Rule 17 in `CLAUDE.md` asks for an entry for every business action. The owner accepted this exception for the demo on 27 December 2026. Closing it needs a replay that belongs to a service, with a logged-in person.
 
 **Rejected:** skipping a bad event after a log line, which nobody may read. One topic for all services, where a replay could not tell who refused what. Setting events aside after a number of failures of any kind, because every outage would look like bad events.

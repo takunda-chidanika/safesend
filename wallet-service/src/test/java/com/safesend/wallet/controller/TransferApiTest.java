@@ -1,10 +1,12 @@
 package com.safesend.wallet.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.safesend.wallet.WalletTest;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -181,6 +183,14 @@ class TransferApiTest extends WalletTest {
 
         assertProblem(post(body, newKey()), 400);
         assertThat(reserved(sender)).isEqualTo("0.00");
+    }
+
+    /** The pattern is checked before Java makes a number from the text, which would take many seconds. */
+    @Test
+    void refusesAnAmountOfAMillionDigitsAtOnce() {
+        String body = body(openAccount("1.00").id(), openAccount("0.00").number(), "7".repeat(1_000_000) + ".77");
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertProblem(post(body, newKey()), 400));
     }
 
     @Test

@@ -8,8 +8,10 @@ import com.safesend.wallet.domain.AnalystDecision;
 import com.safesend.wallet.domain.FraudDecision;
 import com.safesend.wallet.domain.Money;
 import com.safesend.wallet.domain.TransferDecision;
+import com.safesend.wallet.domain.WrongEvent;
 import com.safesend.wallet.enums.Decision;
 import com.safesend.wallet.enums.Resolution;
+import com.safesend.wallet.enums.WrongEventReason;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -239,12 +241,12 @@ class AnalystDecisionTest extends WalletTest {
         UUID from = sender.id();
         UUID to = recipient.id();
 
-        assertRefused(transfer, details(transfer, from, to, "100.01"));
-        assertRefused(transfer, details(transfer, from, other, "100.00"));
-        assertRefused(transfer, details(transfer, other, to, "100.00"));
-        assertRefused(transfer, details(transfer, to, from, "100.00"));
-        assertRefused(transfer, details(transfer, from, UUID.randomUUID(), "100.00"));
-        assertRefused(transfer, details(UUID.randomUUID(), from, to, "100.00"));
+        assertRefused(transfer, details(transfer, from, to, "100.01"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertRefused(transfer, details(transfer, from, other, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertRefused(transfer, details(transfer, other, to, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertRefused(transfer, details(transfer, to, from, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertRefused(transfer, details(transfer, from, UUID.randomUUID(), "100.00"), WrongEventReason.UNKNOWN_TRANSFER);
+        assertRefused(transfer, details(UUID.randomUUID(), from, to, "100.00"), WrongEventReason.UNKNOWN_TRANSFER);
     }
 
     @ParameterizedTest
@@ -311,16 +313,20 @@ class AnalystDecisionTest extends WalletTest {
 
     private void assertRefusedAsReused(UUID transfer, TransferDecision event) {
         List<String> before = snapshot(transfer);
-        assertThatThrownBy(() -> settlements.settle(event)).isInstanceOf(IllegalStateException.class)
-                .hasMessage("The event ID was already used for another decision");
+        assertThatThrownBy(() -> settlements.settle(event))
+                .hasMessage("The event ID was already used for another decision")
+                .isInstanceOfSatisfying(WrongEvent.class,
+                        wrong -> assertThat(wrong.reason()).isEqualTo(WrongEventReason.EVENT_ID_REUSED));
         assertThat(snapshot(transfer)).isEqualTo(before);
         assertThat(analystDecisions(transfer)).isEmpty();
     }
 
-    private void assertRefused(UUID transfer, AnalystDecision event) {
+    private void assertRefused(UUID transfer, AnalystDecision event, WrongEventReason reason) {
         List<String> before = snapshot(transfer);
         // No IDs or amounts, because the listener logs this message.
-        assertThatThrownBy(() -> settlements.settle(event)).message().doesNotContainPattern("[0-9a-f]{8}-|[0-9][.][0-9]");
+        assertThatThrownBy(() -> settlements.settle(event)).isInstanceOfSatisfying(WrongEvent.class,
+                wrong -> assertThat(wrong.reason()).isEqualTo(reason))
+                .message().doesNotContainPattern("[0-9a-f]{8}-|[0-9][.][0-9]");
         assertThat(snapshot(transfer)).isEqualTo(before);
         assertThat(analystDecisions(transfer)).isEmpty();
         assertThat(processed(event)).isZero();
