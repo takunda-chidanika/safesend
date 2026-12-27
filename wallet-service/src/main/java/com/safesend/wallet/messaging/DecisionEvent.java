@@ -20,6 +20,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class DecisionEvent {
 
+    /** 13 digits, the point and two decimals, as in contracts/. */
+    private static final int LONGEST_AMOUNT = 16;
+
     private final JsonNode event;
     private final JsonNode data;
 
@@ -60,11 +63,19 @@ final class DecisionEvent {
     }
 
     Money amount() {
-        Money amount = data("amount", text -> new Money(new BigDecimal(text)));
+        Money amount = data("amount", DecisionEvent::money);
         if (amount.isZero()) {
             throw wrong("amount");
         }
         return amount;
+    }
+
+    /** Checks the length first. Java needs many seconds for a million digits, and the event holds its partition. */
+    private static Money money(String text) {
+        if (text.length() > LONGEST_AMOUNT) {
+            throw wrong("amount");
+        }
+        return new Money(new BigDecimal(text));
     }
 
     UUID id(String field) {

@@ -88,9 +88,11 @@ The wallet reads `case.resolved` from Kafka in the same way, with the same locks
 | What went wrong | What happens |
 |---|---|
 | The event itself: `UNREADABLE_EVENT`, `UNKNOWN_TRANSFER`, `DETAILS_DO_NOT_MATCH` or `EVENT_ID_REUSED` | Tried again after 1, 2 and 4 seconds, then set aside. The events behind it continue |
-| Anything else: the database or Kafka is down, a time limit, a balance that would get too large, or an unknown error | Tried again without end, after 1 second at first and 30 at most. It holds back the later events in its partition |
+| Anything else: the database or Kafka is down, a time limit, a balance that would get too large, or an unknown exception | Tried again without end, after 1 second at first and 30 at most. It holds back the later events in its partition |
 
-Only the exception `WrongEvent` sets an event aside. An error that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
+Only the exception `WrongEvent` sets an event aside. An exception that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
+
+**A Java `Error` is different**, such as a `StackOverflowError` or no memory left. The event is not set aside, but Spring stops the listener thread instead of trying again. The log says `Stopping container due to an Error`, and `/actuator/health` does not show it. Restart the wallet after the cause is repaired.
 
 - **Order:** the wallet writes `REFUSED` to the audit log, copies the event to `wallet.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
