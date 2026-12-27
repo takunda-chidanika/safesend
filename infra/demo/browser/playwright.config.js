@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+// Otherwise Playwright writes the text of an open page, with the content of its fields, to error-context.md when a
+// test fails. A failed expect() still adds the part of the page that it looked at, so logIn() also empties the field.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 export default defineConfig({
   testDir: '.',
   outputDir: 'test-results',

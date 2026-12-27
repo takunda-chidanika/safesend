@@ -62,8 +62,6 @@ async function newAmount(from, pages) {
 
 test.afterEach(async ({ browser }, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) await photograph(browser, testInfo);
-  // Playwright would add the text of an open page to its report.
-  await Promise.all(browser.contexts().map((context) => context.close()));
 });
 
 test('the story', async ({ browser }) => {

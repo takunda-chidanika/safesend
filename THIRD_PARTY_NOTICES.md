@@ -26,7 +26,8 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Lightning CSS (web build only) | MPL 2.0 | Yes, 1.33.0 |
 | caniuse-lite, browser data (web build only) | CC BY 4.0 | Yes, 1.0.30001835 |
 | Other libraries the web build and tests bring. None of them is under GPL, AGPL, SSPL or a source available licence | MIT, ISC, Apache 2.0, BSD 2-Clause, BSD 3-Clause, Blue Oak 1.0.0 | Yes, versions in `web/package-lock.json` |
-| Playwright, as `@playwright/test`. It contains small libraries, most of them under MIT (browser test only) | Apache 2.0 | Yes, 1.66.1 |
+| Playwright, as `@playwright/test` (browser test only) | Apache 2.0 | Yes, 1.66.1 |
+| Libraries inside Playwright (browser test only) | MIT, ISC, Apache 2.0, BSD 2-Clause, BSD 3-Clause, Blue Oak 1.0.0, and CC BY 4.0 for caniuse-lite | Yes, versions in the `.LICENSE` files inside the packages |
 | Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
 | FastAPI, with annotated-doc, annotated-types, AnyIO, h11, Pydantic, pydantic-core and typing-inspection | MIT | Yes, 0.168.5 and the versions in `fraud-service/requirements.txt` |
 | Uvicorn, Starlette, Click, idna (fraud service) | BSD 3-Clause | Yes, 0.58.0, 1.11.2, 8.5.1 and 3.22 |

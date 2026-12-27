@@ -7,8 +7,9 @@
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 #
 # Each run spends up to 6030.00 of customer 1, who starts with 10000.00, so it passes once per fresh database,
-# or again after customer 2 has sent money back. With too little money it says so, and sends nothing. It only reads the database, and never changes
-# it. A run that stopped early can leave a payment held: log in as analyst1 and reject it, and the money comes back.
+# or again after customer 2 has sent money back. With too little money it says so, and sends nothing. It only reads
+# the database, and never changes it. A run that stopped early can leave a payment held: log in as analyst1 and
+# reject it, and the money comes back.
 # Do not send other payments for these two customers while it runs, because it compares their balances.
 #
 # The test asks the Keycloak container for the demo passwords and keeps them in memory. They are never on a command
@@ -42,4 +43,6 @@ node -e 'process.exit(require("fs").existsSync(require("@playwright/test").chrom
 
 # With one of these set, Playwright would write down everything it does, also the passwords.
 unset DEBUG DEBUG_FILE PWDEBUG
+# Without this, a failed run would save the text of the open page. The configuration sets it too, for a direct run.
+export PLAYWRIGHT_NO_COPY_PROMPT=1
 exec node node_modules/@playwright/test/cli.js test

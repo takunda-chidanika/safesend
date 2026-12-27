@@ -36,13 +36,17 @@ export async function logIn(browser, user, variable, problems) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Log in' }).click();
     await page.locator('#username').fill(user);
-    // Not fill(): Playwright writes what it fills in into its error messages.
-    await page.locator('#password').evaluate((field, text) => (field.value = text), password);
-    await page.locator('#kc-login').click();
+    // Not fill(): Playwright writes what it fills in into its error messages. The field is filled, sent and emptied
+    // in one go, so nothing that looks at the page, such as Playwright's own snapshot, can find the password there.
+    await page.locator('#password').evaluate((field, text) => {
+      field.value = text;
+      field.form.requestSubmit(document.querySelector('#kc-login'));
+      field.value = '';
+    }, password);
     await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
     return page;
   } catch {
-    // Without the original error, and with the page closed, nothing of the login page can get into a report.
+    // Without the original error, because it can quote the login page or an address with a login code.
     const path = pathOf(page.url());
     await context.close();
     throw new Error(`login: ${user} did not get in. The browser stopped at ${path}`);
