@@ -180,7 +180,6 @@ ready=$(query wallet "SELECT count(*) FROM accounts WHERE id IN ($SENDERS) AND b
 ok "data: four accounts of customer 1, each with 20 earlier payments"
 
 echo "== Payments"
-broken_off="This run broke off and cannot go on, because the new rules would judge the rest differently. $FRESH"
 run="rules-$(date +%s)-$$-$RANDOM"
 number=0
 table=''
@@ -193,8 +192,8 @@ while IFS='|' read -r -u 4 case sender recipient amount decision score reasons; 
     customer_token=$(login customer1 DEMO_CUSTOMER_PASSWORD) || stop "login: no token for customer1"
     last_case=$case
   fi
-  # From here, even without an answer, the payment may have been made.
-  state=$broken_off
+  # Without an answer, or with an error, the payment may or may not have been saved. The next run counts them.
+  state='This run broke off. Run this again: it goes on if no payment was saved, and otherwise says what to do.'
   call "$customer_token" POST /api/transfers \
     "{\"senderAccountId\":\"$sender\",\"recipientAccountNumber\":\"$recipient\",\"amount\":\"$amount\",\"currency\":\"USD\"}" "$run-$number"
   # The answer holds an account number, so it is never printed.

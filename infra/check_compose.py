@@ -1,10 +1,14 @@
-"""Checks the design in docker-compose.yml: one published port, and who is on which network (ADR 0007).
+"""Checks the design in docker-compose.yml: one published port, who is on which network (ADR 0007), and that
+the fraud rules start in SHADOW (ADR 0008).
 
-Input: docker compose --profile '*' config --format json. That text holds passwords, so this prints only the
-names of services and networks, and port numbers. Works without starting anything, so it also protects CI.
+Argument: the path of docker-compose.yml. Input: docker compose --profile '*' config --format json. The input
+holds passwords, so this prints only the names of services and networks, port numbers and how FRAUD_MODE is written
+in the file. Works without starting anything, so it also protects CI.
 """
 import json
+import re
 import sys
+from pathlib import Path
 
 NETWORKS = {
     "load-balancer": {"front"},
@@ -55,5 +59,11 @@ for name in sorted(NETWORKS.keys() | services.keys()):
 
 for name in sorted(INTERNAL):
     check(networks.get(name, {}).get("internal") is True, f"the network {name} is internal", f"the network {name} is not internal")
+
+# From the file itself, because the resolved text does not tell a default from somebody's own setting, which is allowed.
+# "-" and not ":-", so that an empty setting reaches the service, which refuses it.
+modes = re.findall(r"^ +FRAUD_MODE: *(.*?) *$", Path(sys.argv[1]).read_text(), re.MULTILINE)
+check(modes == ["${FRAUD_MODE-SHADOW}"], "without a setting, the fraud rules start in SHADOW",
+      f"FRAUD_MODE must be ${{FRAUD_MODE-SHADOW}} once in docker-compose.yml, but found: {', '.join(modes) or 'nothing'}")
 
 sys.exit(failed)

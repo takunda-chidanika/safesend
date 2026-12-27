@@ -215,7 +215,7 @@ echo "== Design"
 # configuration holds passwords, so it goes straight into the check and is never printed.
 docker compose --profile '*' config --format json 2> /dev/null \
   | docker run --rm -i --network none --memory 64m -v "$PWD/infra/check_compose.py:/check_compose.py:ro" \
-    python:3.14.11-slim python /check_compose.py || failed=1
+    -v "$PWD/docker-compose.yml:/docker-compose.yml:ro" python:3.14.11-slim python /check_compose.py /docker-compose.yml || failed=1
 theme=web/src/theme/_theme.scss
 [ -f "$theme" ] || theme=documentation/templates/web/_theme.scss
 echo "     The colours of the web app are read from $theme"
