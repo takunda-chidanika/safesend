@@ -4,7 +4,7 @@
 
 **Context:** SafeSend knows exactly one currency. It was the rand (`ZAR`), fixed in the code of three services, in the event contracts and in one database rule. The owner decided to use US dollars instead.
 
-**Decision:** `USD` replaces `ZAR` everywhere, and every number stays the same: 100.00 stays 100.00, and payments of 5000.00 or more still go to review. Nothing is converted. A payment request in any other currency gets `400`, and an event in any other currency is set aside as `UNREADABLE_EVENT` (ADR 0010).
+**Decision:** `USD` replaces `ZAR` everywhere, and every number stays the same: 100.00 stays 100.00, and payments of 5000.00 or more still go to review. Nothing is converted. A payment request in any other currency gets `400`, and an event in any other currency is set aside as `UNREADABLE_EVENT` (ADR 0010). The case service checks only events that need a case, and ignores the others.
 
 **The demo data must be reset once**, with `docker compose down -v`. This deletes all of it and cannot be undone. It is needed because:
 
@@ -12,6 +12,8 @@
 - Events in `ZAR` that still wait in Kafka or in an outbox would be refused and set aside. Fraud also saves each decision as a finished event, and would publish an old one in `ZAR` again.
 
 Only the case service stores the currency of a payment. Its migration stops with a clear message if it finds a case in `ZAR`. This notices a forgotten reset only if there is such a case. Without one, nothing warns about the old balances.
+
+**To undo this change**, revert the pull request and reset the demo data again. Without that second reset, dollar balances would silently count as rand, and the old case service could not open any case, because the database would still allow only `USD`.
 
 **Two exceptions to our own rules**, accepted by the owner on 27 December 2026, for this change only:
 
