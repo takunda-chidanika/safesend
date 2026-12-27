@@ -10,8 +10,9 @@ from app.enums.mode import Mode
 
 # For a free connection, which includes opening one.
 CONNECTION_SECONDS = 2
-# For everything together. The gateway stops waiting after 10 seconds.
-READ_SECONDS = 5
+# For everything together. If PostgreSQL stops answering, giving up takes a little longer: leaving the transaction waits
+# for it once more, for at most the pool's limit for one query. So 5 seconds in all, and the gateway waits for 10.
+READ_SECONDS = 3
 
 COUNT_DECISIONS = """
     SELECT old_decision, new_decision, new_failed, count(*) AS payments

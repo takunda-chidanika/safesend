@@ -48,7 +48,7 @@ The reasons are in `documentation/adr/0008-three-fraud-modes.md`.
 - **Compared** are the old decision and the new rules' **own** decision, before the safeguard. Otherwise the safeguard would hide the payments that the new rules alone would approve. `BLOCK` against `REVIEW` is a difference too.
 - **Not compared**, but counted: payments decided in `LEGACY`, and those where the new rules failed.
 - **One moment:** the numbers and the list are read in one `REPEATABLE READ` transaction. Otherwise a payment saved between the two queries would be in the list but not in the numbers.
-- **Scoring does not wait for it:** a comparison uses two database connections of its own and gives up after about 5 seconds. Both still share one PostgreSQL.
+- **Scoring does not wait for it:** a comparison uses two database connections of its own and gives up after 3 seconds, or 5 if PostgreSQL stops answering. Both still share one PostgreSQL.
 - It contains no account or payment IDs.
 - It counts every payment each time, so it gets slower as they add up. With very many it would always give up.
 

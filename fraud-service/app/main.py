@@ -29,6 +29,7 @@ from app.service.impl.set_aside_event_service_impl import SetAsideEventServiceIm
 PORT = 8000
 # Docker kills the container after 10 seconds. This and closing two Kafka clients (2 seconds each) stay below that.
 STOP_SECONDS = 4
+COMPARISON_QUERY_SECONDS = 2
 
 
 @asynccontextmanager
@@ -66,7 +67,8 @@ async def comparing(settings: Settings) -> AsyncIterator[ComparisonService]:
     """Comparisons have their own two connections, so a slow one never holds a connection that scoring needs."""
     database = await asyncpg.create_pool(
         host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
-        password=settings.db_password, min_size=0, max_size=2, timeout=2, command_timeout=3,
+        password=settings.db_password, min_size=0, max_size=2, timeout=2,
+        command_timeout=COMPARISON_QUERY_SECONDS,
     )
     try:
         yield ComparisonServiceImpl(PostgresComparisonReader(database), settings.fraud_mode)
