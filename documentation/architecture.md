@@ -47,12 +47,15 @@ The fraud service stays in Python because it holds the AI and later the trained 
 fraud-service/app/
   main.py             wires the layers together
   controller/         REST endpoints, thin
+  dto/                request and response shapes
   service/            interfaces, as typing.Protocol
     impl/             their implementations
   domain/  enums/     business rules and types, plain Python
   repository/         PostgreSQL access, with migrations/ inside
   messaging/          Kafka consumer and publisher
+  client/             calls to other systems, such as Keycloak
   config/             settings and logging
+  exception/          turns errors into problem details
 fraud-service/tests/
 ```
 
