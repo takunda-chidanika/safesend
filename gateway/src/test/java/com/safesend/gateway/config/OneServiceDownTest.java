@@ -11,7 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Analysts must be able to work while the wallet is down, and customers must be able to pay without the case service. */
+/**
+ * Analysts must be able to work while the wallet is down, and customers must be able to pay without the case service
+ * and the fraud service.
+ */
 class OneServiceDownTest extends GatewayTest {
 
     /** More than the 200 threads that Tomcat has by default, because one waiting call would hold one thread. */
@@ -41,6 +44,21 @@ class OneServiceDownTest extends GatewayTest {
     void decisionsWorkWhileNobodyListensAtTheWallet() {
         try (var gateway = startGateway("http://127.0.0.1:1", KEYCLOAK.keysUrl())) {
             assertProblem(send(gateway, payment()), 503);
+            assertThat(send(gateway, decision()).status()).isEqualTo(202);
+        }
+    }
+
+    /** The wallet keeps the payment until fraud is back, so the gateway must not stand in the way. */
+    @Test
+    void paymentsWorkWhileTheFraudServiceHangs() {
+        assertStillAnswers(FRAUD, comparison(), WALLET, payment());
+    }
+
+    @Test
+    void everythingElseWorksWhileNobodyListensAtTheFraudService() {
+        try (var gateway = startGateway(WALLET.url(), CASE_SERVICE.url(), "http://127.0.0.1:1", KEYCLOAK.keysUrl())) {
+            assertProblem(send(gateway, comparison()), 503);
+            assertThat(send(gateway, payment()).status()).isEqualTo(202);
             assertThat(send(gateway, decision()).status()).isEqualTo(202);
         }
     }

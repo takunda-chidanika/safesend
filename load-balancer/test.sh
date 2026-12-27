@@ -403,6 +403,12 @@ get "/api/cases/SECRET-PATH/resolve" > /dev/null
 get /api/cases > /dev/null
 get "$CASE" > /dev/null
 get /api/accounts > /dev/null
+get /api/fraud/comparison > /dev/null
+# Only the exact address is written down. These hold no secret, so they are looked for by name below.
+for path in /api/fraud /api/fraud/ /api/fraud/other /api/fraud/comparison/ /api/fraud/comparison/other \
+  /api/fraud/comparisons /api/fraud/Comparison /api/Fraud/comparison; do
+  get "$path" > /dev/null
+done
 get "/cases/SECRET-PATH" > /dev/null
 get "/SECRET-PATH-ABCD2345.js" > /dev/null
 request -X POST -d 'password=SECRET-BODY' "http://localhost:8080$LOGIN/token" > /dev/null
@@ -415,7 +421,8 @@ done
 for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" \
   "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /terms 200" \
   "GET /privacy 200" "GET /(file) 200" "GET /media/(file) 200" "GET /legal/(file) 200" "GET /(file) 404" \
-  "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" 'GET (other) 200' "POST $LOGIN/token 200"; do
+  "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" \
+  "GET /api/fraud/comparison 200" 'GET (other) 200' "POST $LOGIN/token 200"; do
   grep -qF -- "$expected" <<< "$logs" && ok "the log shows: $expected" || bad "the log does not show: $expected"
 done
 if [ -z "$logs" ] || grep -qE 'SECRET|FORGED|1000000001|[?][a-z]|evil' <<< "$logs"; then
@@ -423,6 +430,9 @@ if [ -z "$logs" ] || grep -qE 'SECRET|FORGED|1000000001|[?][a-z]|evil' <<< "$log
 else
   ok "the log holds no query, token, cookie, body, account number or forged name"
 fi
+
+same "below /api/fraud the log shows only the comparison" \
+  "$(grep -ioE ' /api/fraud[^ ]*' <<< "$logs" | sort | uniq -c | tr -s ' ')" " 1 /api/fraud/comparison"
 
 echo "== This test notices a second POST"
 if grep -v '^ *#' "$TEST_NGINX_CONF" | grep -q non_idempotent; then

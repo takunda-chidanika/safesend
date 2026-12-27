@@ -25,6 +25,7 @@ class GatewayRoutesTest extends GatewayTest {
                 "POST /api/transfers HTTP/1.1", "GET " + TRANSFER + " HTTP/1.1", "GET " + ACCOUNT + " HTTP/1.1",
                 "GET /api/transfers HTTP/1.1", "GET /api/accounts HTTP/1.1");
         assertThat(CASE_SERVICE.arrived()).isZero();
+        assertThat(FRAUD.arrived()).isZero();
     }
 
     @Test
@@ -38,6 +39,19 @@ class GatewayRoutesTest extends GatewayTest {
         assertThat(CASE_SERVICE.received()).extracting(Received::requestLine).containsExactly(
                 "GET /api/cases?status=OPEN HTTP/1.1", "GET " + CASE + " HTTP/1.1", "POST " + CASE + "/resolve HTTP/1.1");
         assertThat(WALLET.arrived()).isZero();
+        assertThat(FRAUD.arrived()).isZero();
+    }
+
+    @Test
+    void passesOnTheComparisonToTheFraudService() {
+        Answer answer = send(comparison());
+
+        assertThat(answer.status()).isEqualTo(202);
+        assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
+        assertThat(FRAUD.received()).extracting(Received::requestLine)
+                .containsExactly("GET /api/fraud/comparison HTTP/1.1");
+        assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 
     @ParameterizedTest
@@ -58,7 +72,14 @@ class GatewayRoutesTest extends GatewayTest {
             "OPTIONS /api/cases/1/resolve", "POST /api/cases/1/resolve/", "POST /api/cases/1/resolve/1",
             "POST /api/cases/1/Resolve", "POST /api/cases/1/reopen", "POST /api/cases/resolve", "GET /api/Cases",
             "GET /api/case", "GET /api/%63ases?status=OPEN", "GET /api/cases/%31", "POST /api/cases/%31/resolve",
-            "POST /api/cases/1/%72esolve", "GET /api/fraud/comparison", "GET /actuator", "GET /actuator/env", "GET /actuator/health/",
+            "POST /api/cases/1/%72esolve", "GET /api/fraud", "GET /api/fraud/",
+            "GET /api/fraud/comparison/", "GET /api/fraud/comparison/1", "HEAD /api/fraud/comparison",
+            "POST /api/fraud/comparison", "PUT /api/fraud/comparison", "PATCH /api/fraud/comparison",
+            "DELETE /api/fraud/comparison", "OPTIONS /api/fraud/comparison", "GET /api/Fraud/comparison",
+            "GET /api/fraud/Comparison", "GET /api/fraud/%63omparison", "GET /api/%66raud/comparison",
+            "GET /api/fraud/comparisons", "GET /api/fraud/health", "GET /api/fraud/docs", "GET /api/fraud/summary",
+            "POST /api/fraud/summary", "GET /fraud/comparison", "GET /health", "GET /docs", "GET /openapi.json",
+            "GET /actuator", "GET /actuator/env", "GET /actuator/health/",
             "GET /actuator/health/liveness", "HEAD /actuator/health", "POST /actuator/health", "GET /v3/api-docs",
             "GET /swagger-ui.html", "GET /error", "GET /login", "POST /login", "GET /logout", "POST /logout",
             "GET /.well-known/oauth-protected-resource"})
@@ -79,7 +100,11 @@ class GatewayRoutesTest extends GatewayTest {
             "POST /api/transfers;x", "GET /api/accounts/1%0d%0aX:y", "GET /api/accounts/\\..\\", "GET /api/accounts/{1}",
             "GET /api//cases", "GET /api/cases//1", "GET /api/cases/../accounts/1", "GET /api/cases/1%2fresolve",
             "POST /api/cases/1;x/resolve", "POST /api/cases/1/resolve;x", "POST /api/cases/1%2fresolve",
-            "POST /api/cases//resolve", "POST /api/cases/../transfers", "GET /api/accounts/%zz", "PROPFIND /api/accounts/1", "get /api/accounts/1"})
+            "POST /api/cases//resolve", "POST /api/cases/../transfers",
+            "GET /api//fraud/comparison", "GET /api/fraud//comparison", "GET /api/fraud/comparison;x",
+            "GET /api/fraud;x/comparison", "GET /api/fraud/../fraud/comparison", "GET /api/fraud/comparison/../../health",
+            "GET /api/fraud%2fcomparison", "GET /api/fraud/comparison%2f", "GET /api/fraud/comparison%00",
+            "GET /api/accounts/%zz", "PROPFIND /api/accounts/1", "get /api/accounts/1"})
     void aStrangeAddressIsClosed(String call) {
         assertRefused(call, 400, 400);
     }
@@ -129,5 +154,6 @@ class GatewayRoutesTest extends GatewayTest {
         }
         assertThat(WALLET.arrived()).isZero();
         assertThat(CASE_SERVICE.arrived()).isZero();
+        assertThat(FRAUD.arrived()).isZero();
     }
 }

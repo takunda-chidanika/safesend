@@ -7,6 +7,7 @@ x-gateway: &gateway
   environment: &gateway-environment
     WALLET_URL: http://wallet:8080
     CASES_URL: http://cases:8080
+    FRAUD_URL: http://fraud:8000
     # The name inside every token, and the address where the gateway fetches the public keys.
     SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
     SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
@@ -231,7 +232,8 @@ services:
 
   fraud:
     build: ./fraud-service
-    networks: [data]
+    # "services" only for the comparison, which the gateways fetch here.
+    networks: [services, data]
     environment:
       # "-" and not ":-", so an empty value reaches the service, which refuses it, and never quietly means LEGACY.
       FRAUD_MODE: ${FRAUD_MODE-LEGACY}
@@ -255,8 +257,8 @@ services:
     mem_limit: 256m
 
 # Who can reach whom. A container finds and reaches only the containers it shares a network with, so the gateways
-# cannot reach PostgreSQL or Kafka, and NGINX cannot reach the wallet or the case service. "internal" also means no
-# way to the internet.
+# cannot reach PostgreSQL or Kafka, and NGINX cannot reach the wallet, the case service or fraud. "internal" also
+# means no way to the internet.
 networks:
   # Not internal, because Docker cannot publish a port from an internal network.
   front:

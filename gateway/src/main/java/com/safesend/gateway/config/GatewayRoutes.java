@@ -26,6 +26,7 @@ class GatewayRoutes {
     static final String CASES = "/api/cases";
     static final String CASE = "/api/cases/{id}";
     static final String RESOLVE = "/api/cases/{id}/resolve";
+    static final String COMPARISON = "/api/fraud/comparison";
 
     @Bean
     RouterFunction<ServerResponse> toTheWallet(@Value("${WALLET_URL}") String walletUrl) {
@@ -58,6 +59,16 @@ class GatewayRoutes {
                         .before(uri(caseService))
                         .after(ServiceAnswer::watch)
                         .build());
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> toTheFraudService(@Value("${FRAUD_URL}") String fraudUrl) {
+        return route("comparison")
+                .route(RequestPredicates.GET(COMPARISON).and(plainlySpelled()), http())
+                .before(ServiceRequest::forTheComparison)
+                .before(uri(checked("FRAUD_URL", fraudUrl)))
+                .after(ServiceAnswer::watch)
+                .build();
     }
 
     /** None of these addresses needs encoding. Without it the gateway and the service cannot read one differently. */

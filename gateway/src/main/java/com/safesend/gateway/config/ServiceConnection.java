@@ -10,11 +10,11 @@ import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 
 /**
- * How the gateway talks to the wallet and the case service. A payment or a decision is never sent twice: there is no
+ * How the gateway talks to the services. A payment or a decision is never sent twice: there is no
  * retry filter, and this client is chosen by hand, because Java's older one can send a POST again when a kept connection
  * turns out to be closed.
  *
- * <p>Both services share the client, and one that hangs does not hold up the other. Java keeps the connections of each
+ * <p>All services share the client, and one that hangs does not hold up the other. Java keeps the connections of each
  * address apart and does not limit their number, and the time limits count for each call.
  */
 @Configuration
@@ -29,7 +29,8 @@ class ServiceConnection {
         // The default, but a setting from outside must not be able to switch on that a POST is sent again.
         System.setProperty("jdk.httpclient.enableAllMethodRetry", "false");
         System.setProperty("jdk.httpclient.disableRetryConnect", "true");
-        // Seconds. The services close an idle connection after 20, and a payment sent at that moment would be lost.
+        // Seconds. The wallet and the case service close an idle connection after 20, and a payment sent at that moment
+        // would be lost.
         System.setProperty("jdk.httpclient.keepalive.timeout", "10");
     }
 

@@ -274,16 +274,16 @@ else
   for gateway in gateway-1 gateway-2; do
     expect open "$gateway" wallet 8080
     expect open "$gateway" cases 8080
+    expect open "$gateway" fraud 8000
     expect closed "$gateway" postgres 5432
     expect closed "$gateway" kafka 9092
-    expect closed "$gateway" fraud 8000
   done
   expect closed load-balancer wallet 8080
   expect closed load-balancer cases 8080
   expect closed load-balancer postgres 5432
   expect closed load-balancer kafka 9092
   expect closed load-balancer fraud 8000
-  # Fraud shares the network data with the wallet and the case service, so no network keeps it away from them. Only
+  # Fraud shares two networks with the wallet and the case service, so no network keeps it away from them. Only
   # their token checks do. Its image has no nc. Any other error, such as no connection, prints no status.
   for address in wallet:8080/api/accounts/11111111-1111-4111-8111-111111111111 'cases:8080/api/cases?status=OPEN'; do
     code=$(docker compose exec -T fraud python -c 'import sys, urllib.error, urllib.request
