@@ -33,7 +33,7 @@ async def running(settings: Settings) -> AsyncIterator[TransferConsumer]:
         password=settings.db_password, min_size=0, max_size=2, timeout=5, command_timeout=10,
     )
     publisher = ScoredEventPublisher(settings.kafka_bootstrap_servers, settings.scored_topic)
-    service = ScoreTransferServiceImpl(PostgresDecisionStore(database), publisher)
+    service = ScoreTransferServiceImpl(PostgresDecisionStore(database), publisher, settings.fraud_mode)
     consumer = TransferConsumer(settings.kafka_bootstrap_servers, settings.requested_topic, settings.consumer_group,
                                 service, prepare=partial(migrate, database))
     task = asyncio.create_task(consumer.run())

@@ -26,6 +26,8 @@ docker compose exec -T postgres psql -U wallet_user -d wallet_db < infra/seed/wa
 
 The second command adds two demo customers with 10000.00 each. It is safe to run twice.
 
+To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run the first command again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running.
+
 ## What is open
 
 One published port, `http://localhost:8080`, for your own computer only:

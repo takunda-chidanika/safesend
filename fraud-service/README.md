@@ -1,17 +1,45 @@
 # Fraud service
 
-Decides whether a payment is approved or goes to a person. It reads `transfer.requested` from Kafka and answers with `transfer.scored`. Both events are described in `contracts/`.
+Decides whether a payment is approved, goes to a person or is blocked. It reads `transfer.requested` from Kafka and answers with `transfer.scored`. Both events are described in `contracts/`.
 
 > **Kafka has no login yet.** Any container on the `data` network could publish a request: PostgreSQL, Keycloak, the wallet and this service. That is why this service publishes no port and why its input is checked strictly.
 
-## The rule
+## Who decides
+
+| `FRAUD_MODE` | Who decides | What is saved |
+|---|---|---|
+| `LEGACY` | Old rule | Old result |
+| `SHADOW` | Old rule | Both results |
+| `LIVE` | New rules and the safeguard | Both results |
+
+- To switch, change the setting and restart. With a missing or unknown mode the service refuses to start.
+- In `SHADOW` the new rules never change the outcome. If they fail or need more than 3 seconds, the old decision is saved without them, and the row in `decisions` says `new_failed`.
+- A payment that already has a decision keeps it, whatever the mode is now.
+
+The reasons are in `documentation/adr/0008-three-fraud-modes.md`.
+
+## The old rule
 
 | Amount | Decision | Reason |
 |---|---|---|
 | Under 5000.00 | `APPROVE` | none |
 | 5000.00 or more | `REVIEW` | `AMOUNT_AT_OR_OVER_LIMIT` |
 
-This is the old rule. `FRAUD_MODE` must be `LEGACY`. With any other value the service refuses to start, because the new rules do not exist yet.
+## The new rules
+
+| Code | Fires when | Points |
+|---|---|---|
+| `NEW_RECIPIENT` | No earlier approved payment to this account | 15 |
+| `HIGH_VELOCITY` | Sixth or later payment in 10 minutes | 30 |
+| `AMOUNT_UNUSUAL` | More than 5 times the sender's average, with at least 5 past payments | 35 |
+| `NEW_ACCOUNT_LARGE` | Fewer than 5 past payments, and over 3000.00 | 30 |
+| `JUST_UNDER_LIMIT` | Third or later payment of 4500.00 to 4999.99 in 24 hours | 35 |
+
+0 to 39 points is `APPROVE`, 40 to 69 is `REVIEW`, 70 or more is `BLOCK`.
+
+- **Safeguard:** a payment of 5000.00 or more that the new rules approve becomes `REVIEW`, with the extra reason `AMOUNT_AT_OR_OVER_LIMIT` and the same score.
+- **Past payments** are those that fraud itself approved. The 10 minutes and the 24 hours count every attempt.
+- Time is the time of the event, not the clock.
 
 ## What happens to each event
 
@@ -32,7 +60,7 @@ The reasons are in `documentation/adr/0005-save-publish-commit.md`.
 
 ## Audit log
 
-Each decision adds one row to `audit_log`: `APPROVE` or `REVIEW`, with IDs and codes only. `REPUBLISHED` is added when the saved decision was published on a later attempt. The first attempt may not have reached Kafka.
+Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with IDs and codes only. `reason_code` holds every reason, separated by commas. `REPUBLISHED` is added when the saved decision was published on a later attempt. The first attempt may not have reached Kafka.
 
 - A decision and its row are saved together, so neither exists without the other.
 - The `REPUBLISHED` row is written after publishing. If it cannot be written, the event is tried again.
@@ -53,7 +81,7 @@ The same as in the Java services. Start reading at `app/service/impl/score_trans
 |---|---|
 | `controller/` | `/health` |
 | `service/` | Interfaces, written as `typing.Protocol`, with the implementation in `impl/` |
-| `domain/`, `enums/` | The old rule, money and transfers, in plain Python |
+| `domain/`, `enums/` | The old rule, the new rules, money and transfers, in plain Python |
 | `repository/` | PostgreSQL, and the SQL files in `migrations/` |
 | `messaging/` | The Kafka consumer and publisher |
 | `config/` | Settings and logging. `main.py` wires everything together |

@@ -199,7 +199,8 @@ services:
     build: ./fraud-service
     networks: [data]
     environment:
-      FRAUD_MODE: LEGACY
+      # "-" and not ":-", so an empty value reaches the service, which refuses it, and never quietly means LEGACY.
+      FRAUD_MODE: ${FRAUD_MODE-LEGACY}
       DB_HOST: postgres
       DB_NAME: fraud_db
       DB_USER: fraud_user

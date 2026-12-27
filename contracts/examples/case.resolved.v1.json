@@ -1,0 +1,17 @@
+{
+  "eventId": "4b8e2f6c-7d19-4a35-9c0e-6f5a1b2d3e47",
+  "type": "case.resolved",
+  "version": 1,
+  "occurredAt": "2026-12-27T08:15:00Z",
+  "correlationId": "5d2c9e74-8b1f-4a63-b0d5-7e4f3a2b1c0d",
+  "data": {
+    "caseId": "e6f1a9d3-2b5c-4d78-8e04-1a7b9c3d5f20",
+    "transferId": "c3a1f0d2-6e4b-4b7a-8f95-2d1c0b9a8e7f",
+    "senderAccountId": "11111111-1111-4111-8111-111111111111",
+    "recipientAccountId": "22222222-2222-4222-8222-222222222222",
+    "amount": "3000.00",
+    "currency": "ZAR",
+    "decision": "APPROVE",
+    "resolvedBy": "a7d4c2e8-5f31-4b96-8a0d-3c6e9f1b7d52"
+  }
+}

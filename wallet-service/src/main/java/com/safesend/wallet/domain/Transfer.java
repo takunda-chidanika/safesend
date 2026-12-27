@@ -27,6 +27,11 @@ public record Transfer(UUID id, UUID senderAccountId, UUID recipientAccountId, M
         return status == TransferStatus.PENDING;
     }
 
+    /** Its money has moved or was released, so it never changes again. */
+    public boolean isFinished() {
+        return status == TransferStatus.COMPLETED || status == TransferStatus.REJECTED;
+    }
+
     public Transfer complete() {
         return decided(TransferStatus.COMPLETED);
     }
@@ -39,10 +44,30 @@ public record Transfer(UUID id, UUID senderAccountId, UUID recipientAccountId, M
         return decided(TransferStatus.IN_REVIEW);
     }
 
+    /** Allowed for a PENDING transfer too, because the analyst's decision can arrive before fraud's. */
+    public Transfer approveByAnalyst() {
+        return decidedByAnalyst(TransferStatus.COMPLETED);
+    }
+
+    public Transfer rejectByAnalyst() {
+        return decidedByAnalyst(TransferStatus.REJECTED);
+    }
+
     private Transfer decided(TransferStatus next) {
         if (!isPending()) {
             throw new IllegalStateException("Fraud decides only about a pending transfer");
         }
+        return with(next);
+    }
+
+    private Transfer decidedByAnalyst(TransferStatus next) {
+        if (isFinished()) {
+            throw new IllegalStateException("A finished transfer never changes");
+        }
+        return with(next);
+    }
+
+    private Transfer with(TransferStatus next) {
         return new Transfer(id, senderAccountId, recipientAccountId, amount, next, idempotencyKey, createdAt);
     }
 }

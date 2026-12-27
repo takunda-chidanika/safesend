@@ -4,12 +4,13 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.domain.money import CURRENCY
-from app.domain.old_rule import RuleResult
 from app.domain.transfer import ScoreRequest
+from app.domain.verdict import Verdict
 
 
-def write_scored_event(request: ScoreRequest, result: RuleResult) -> str:
+def write_scored_event(request: ScoreRequest, verdict: Verdict) -> str:
     transfer = request.transfer
+    final = verdict.final
     return json.dumps({
         "eventId": str(uuid4()),
         "type": "transfer.scored",
@@ -23,9 +24,9 @@ def write_scored_event(request: ScoreRequest, result: RuleResult) -> str:
             "amount": str(transfer.amount),
             "currency": CURRENCY,
             # The old rule has no score. 0 would claim that it scored the payment as safe.
-            "score": None,
-            "decision": result.decision,
-            "decidedBy": "OLD",
-            "reasons": result.reasons,
+            "score": final.score,
+            "decision": final.decision,
+            "decidedBy": verdict.decided_by,
+            "reasons": final.reasons,
         },
     })
