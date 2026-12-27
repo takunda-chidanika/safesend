@@ -10,7 +10,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads the events of contracts/case.resolved.v1.schema.json. Any exception makes Kafka deliver the event again, and
- * a WrongEvent sets it aside in the end. It has its own threads, so that a bad event here does not hold back fraud's decisions, or the other way around.
+ * a WrongEvent sets it aside in the end. It has its own threads, so that a bad event here does not hold back fraud's
+ * decisions, or the other way around.
  */
 @Component
 class CaseResolvedListener {
