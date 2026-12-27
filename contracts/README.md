@@ -6,6 +6,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 |---|---|---|
 | `transfer.requested` v1 | wallet | fraud |
 | `transfer.scored` v1 | fraud | wallet, cases |
+| `case.resolved` v1 | cases | wallet |
 
 ## Rules for every event
 
@@ -15,6 +16,14 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 - **`occurredAt`** is when it happened, not when it was published. Always UTC ending in `Z`.
 - **`amount`** is a string such as `"3000.00"`: exactly two decimals, greater than zero, at most 13 digits before the point. Never a JSON number, because many parsers turn those into floats.
 - **No personal data:** IDs and amounts only. Never names, contact details, full account numbers or tokens.
+
+## Decisions by an analyst
+
+`case.resolved` says that an analyst decided about a held payment: `APPROVE` moves the money, `REJECT` releases it.
+
+- **It can arrive before `transfer.scored`**, because there is no order between topics. The wallet accepts it for a payment that is `PENDING` or `IN_REVIEW`, and never changes a finished one.
+- **`resolvedBy` is the analyst's user ID**, the only one in any event. The wallet moves the money, so its audit log must name the person who decided. It is an ID and never a name or an email address.
+- **Never in it:** the note, or that one exists, the score and the reasons. The wallet needs none of them, and a note is free text about a customer.
 
 ## Scores and reasons
 

@@ -1,10 +1,10 @@
 # Wallet service
 
-Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. When the fraud decision arrives, it moves or releases the money.
+Owns the money. It accepts a payment by reserving the amount, saves the transfer as `PENDING` and tells the other services through Kafka. When the decision of fraud or of an analyst arrives, it moves or releases the money.
 
 > **Publish no port for this service.** Every call needs a customer's token, but there is no HTTPS, and health and the API documentation are open to anyone who can reach the wallet. Only the load balancer has a port, and it does not open those pages.
 >
-> **Kafka has no login.** Any container on the `data` network could publish a decision: PostgreSQL, fraud, Keycloak and the wallet itself. The audit actor `fraud-service` is therefore assumed, not verified.
+> **Kafka has no login.** Any container on the `data` network could publish a decision: PostgreSQL, fraud, Keycloak and the wallet itself. The audit actor of a decision, `fraud-service` or the analyst's user ID, is therefore assumed, not verified.
 
 ## API
 
@@ -69,13 +69,28 @@ The wallet reads `transfer.scored` from Kafka. The event is described in `contra
 
 The reasons are in `documentation/adr/0004-apply-each-decision-once.md`.
 
+## Analyst decisions
+
+The wallet reads `case.resolved` from Kafka in the same way, with the same locks, checks and endless retries. No service sends it yet.
+
+| Decision | Money | Status |
+|---|---|---|
+| `APPROVE` | Moves to the recipient, with one debit and one credit in the ledger | `COMPLETED` |
+| `REJECT` | The reservation is released | `REJECTED` |
+
+- It counts for a payment that is `PENDING` or `IN_REVIEW`. The two topics have no order between them, so an analyst's decision can arrive before fraud's. Fraud's late decision is then ignored.
+- A finished payment never changes again. Fraud still decides only about a `PENDING` payment, so a second fraud decision cannot end a wait that belongs to a person.
+- An event ID that was used before is an error while the payment is `PENDING` or `IN_REVIEW`. A true repeat would find the payment finished. Skipping the event would leave the money reserved without anyone noticing.
+- Each topic has its own six threads. A bad event in one topic does not hold back the other.
+- If Kafka deletes an analyst's decision after 7 days of failed attempts, the payment stays unfinished and its money reserved.
+
 ## Audit log
 
-Every payment request adds one row to `audit_log`: accepted, replayed or refused, with IDs and codes only. So does every fraud decision: completed, rejected, in review, replayed or ignored.
+Every payment request adds one row to `audit_log`: accepted, replayed or refused, with IDs and codes only. So does every decision that arrives: completed, rejected, in review, replayed or ignored. The action is `APPLY_FRAUD_DECISION` or `APPLY_ANALYST_DECISION`.
 
 - An accepted payment and its row are saved together, so neither exists without the other.
 - A refusal changes nothing, and its row is saved on its own. If that fails, the answer is `500` and not the refusal, so no refusal goes missing unnoticed.
-- The actor of a request is the user ID from the token. Rows from before the login say `UNAUTHENTICATED`. The actor of a decision is `fraud-service`.
+- The actor of a request is the user ID from the token. Rows from before the login say `UNAUTHENTICATED`. The actor of a decision is `fraud-service`, or the analyst's user ID from the event.
 - Using or reading someone else's account or transfer is recorded as `NOT_OWNER`, and a missing role as `WRONG_ROLE`.
 - A decision and its row are saved together. One that is still being retried is only in the technical log, because nothing has been done yet.
 - Not in it: malformed input and requests without a valid token, which go to the technical log, and reads that are allowed or find nothing, because the screen polls them.

@@ -2,9 +2,9 @@ package com.safesend.wallet.service.impl;
 
 import com.safesend.wallet.domain.Account;
 import com.safesend.wallet.domain.AuditEntry;
-import com.safesend.wallet.domain.FraudDecision;
 import com.safesend.wallet.domain.LedgerEntry;
 import com.safesend.wallet.domain.Transfer;
+import com.safesend.wallet.domain.TransferDecision;
 import com.safesend.wallet.enums.AuditOutcome;
 import com.safesend.wallet.repository.AccountRepository;
 import com.safesend.wallet.repository.AuditLogRepository;
@@ -26,8 +26,6 @@ import org.springframework.transaction.support.TransactionOperations;
 @Service
 class SettlementServiceImpl implements SettlementService {
 
-    private static final String ACTOR = "fraud-service";
-    private static final String ACTION = "APPLY_FRAUD_DECISION";
     private static final Logger log = LoggerFactory.getLogger(SettlementServiceImpl.class);
 
     private final TransactionOperations transaction;
@@ -48,31 +46,32 @@ class SettlementServiceImpl implements SettlementService {
     }
 
     @Override
-    public void settle(FraudDecision decision) {
+    public void settle(TransferDecision decision) {
         AuditOutcome outcome = transaction.execute(status -> applyOnce(decision));
         // Only now is it committed. Logged earlier, a failed commit would leave a line for money that never moved.
         log.info("Transfer {} {}, correlation {}", decision.transferId(), outcome, decision.correlationId());
     }
 
-    private AuditOutcome applyOnce(FraudDecision decision) {
+    private AuditOutcome applyOnce(TransferDecision decision) {
         // The locks come first. A transfer read before them could have been settled while this waited.
         Map<UUID, Account> locked = lockInIdOrder(decision.senderAccountId(), decision.recipientAccountId());
         Transfer transfer = transfers.find(decision.transferId()).filter(decision::matches)
                 .orElseThrow(() -> new IllegalStateException("The decision matches no known transfer"));
         AuditOutcome outcome;
         if (!processedEvents.addIfNew(decision.eventId())) {
-            // A true repeat finds its payment decided. Skipping this one would leave its money reserved forever.
-            if (transfer.isPending()) {
-                throw new IllegalStateException("The event ID was already used for another transfer");
+            // The first time, this event would have ended the state it now finds, so the ID belongs to another decision.
+            // Skipping this one would leave its money reserved forever.
+            if (decision.canChange(transfer)) {
+                throw new IllegalStateException("The event ID was already used for another decision");
             }
             outcome = AuditOutcome.REPLAYED;
-        } else if (!transfer.isPending()) {
+        } else if (!decision.canChange(transfer)) {
             outcome = AuditOutcome.IGNORED;
         } else {
             outcome = apply(decision, transfer, locked);
         }
-        auditLog.add(new AuditEntry(Instant.now(), ACTOR, ACTION, "TRANSFER", transfer.id(), outcome, Optional.empty(),
-                decision.correlationId()));
+        auditLog.add(new AuditEntry(Instant.now(), decision.actor(), decision.action(), "TRANSFER", transfer.id(),
+                outcome, Optional.empty(), decision.correlationId()));
         return outcome;
     }
 
@@ -86,25 +85,23 @@ class SettlementServiceImpl implements SettlementService {
         return locked;
     }
 
-    private AuditOutcome apply(FraudDecision decision, Transfer transfer, Map<UUID, Account> locked) {
+    private AuditOutcome apply(TransferDecision decision, Transfer transfer, Map<UUID, Account> locked) {
+        Transfer decided = decision.applyTo(transfer);
+        transfers.saveStatus(decided);
         Account sender = locked.get(transfer.senderAccountId());
-        return switch (decision.decision()) {
-            case APPROVE -> {
+        return switch (decided.status()) {
+            case COMPLETED -> {
                 accounts.save(sender.pay(transfer.amount()));
                 accounts.save(locked.get(transfer.recipientAccountId()).receive(transfer.amount()));
                 LedgerEntry.bothSidesOf(transfer, Instant.now()).forEach(ledger::add);
-                transfers.saveStatus(transfer.complete());
                 yield AuditOutcome.COMPLETED;
             }
-            case BLOCK -> {
+            case REJECTED -> {
                 accounts.save(sender.release(transfer.amount()));
-                transfers.saveStatus(transfer.reject());
                 yield AuditOutcome.REJECTED;
             }
-            case REVIEW -> {
-                transfers.saveStatus(transfer.holdForReview());
-                yield AuditOutcome.IN_REVIEW;
-            }
+            case IN_REVIEW -> AuditOutcome.IN_REVIEW;
+            case PENDING -> throw new IllegalStateException("A decision left the transfer undecided");
         };
     }
 }
