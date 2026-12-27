@@ -16,7 +16,7 @@ public record TransferRequest(
         @Schema(example = "100.00")
         @NotNull @Pattern(regexp = AMOUNT, message = "must be above zero with two decimals, such as 100.00") String amount,
         @Schema(example = Money.CURRENCY)
-        @NotNull @Pattern(regexp = Money.CURRENCY, message = "must be ZAR") String currency) {
+        @NotNull @Pattern(regexp = Money.CURRENCY, message = "must be " + Money.CURRENCY) String currency) {
 
     /** The same amounts as contracts/transfer.requested.v1.schema.json. */
     private static final String AMOUNT = "(?!0[.]00)(0|[1-9][0-9]{0,12})[.][0-9]{2}";

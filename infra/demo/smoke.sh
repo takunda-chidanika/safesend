@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Proves that a payment goes from request to its end: 100.00 is completed by itself, and 5000.00 waits for an
 # analyst. The analyst rejects one of those, which releases the money, and approves another, which moves it.
-# Also proves that nobody can use another customer's account, that only an analyst can use the cases, that both
-# gateways answer, and that only the listed addresses are open. Every login and request goes through the load balancer.
+# Also proves that a payment in another currency is refused, that nobody can use another customer's account, that
+# only an analyst can use the cases, that both gateways answer, and that only the listed addresses are open. Every
+# login and request goes through the load balancer.
 # Needs: Docker with Compose, and the stack running (docker compose up -d --build --wait).
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 #
@@ -99,8 +100,9 @@ call() {
   answer=${output#*$'\n'}
 }
 
+# Arguments: amount, and the currency if it is not USD.
 payment() {
-  echo "{\"senderAccountId\":\"$SENDER\",\"recipientAccountNumber\":\"$RECIPIENT_NUMBER\",\"amount\":\"$1\",\"currency\":\"ZAR\"}"
+  echo "{\"senderAccountId\":\"$SENDER\",\"recipientAccountNumber\":\"$RECIPIENT_NUMBER\",\"amount\":\"$1\",\"currency\":\"${2:-USD}\"}"
 }
 
 # Arguments: who, their token or nothing, the expected status.
@@ -295,6 +297,11 @@ check_refusal_audit "the analyst" "$ANALYST" WRONG_ROLE
 check_refusal_audit "customer 2" "$CUSTOMER_2" NOT_OWNER
 
 echo "== Payments"
+# The same payment in USD is accepted right after this, so only the currency can be the reason.
+call "$customer_1_token" POST /api/transfers "$(payment 100.00 ZAR)" "$run-other-currency"
+[ "$code" = 400 ] && [[ "$answer" == *'"currency must be USD"'* ]] && ok "currency: a payment in ZAR is refused, 400" \
+  || bad "currency: a payment in ZAR gave ${code:-no answer}, expected 400 and that the currency must be USD"
+[ "$(read_money)" = "$before" ] && ok "currency: no money moved or was reserved" || bad "currency: the refused payment changed a balance"
 send 100.00 small
 small=$transfer_id
 send 5000.00 to-reject

@@ -59,6 +59,7 @@ async def test_publishes_the_decision_of_the_old_rule(
 
     scored = json.loads(text)
     assert_matches_contract(scored)
+    assert scored["data"]["currency"] == "USD"
     assert scored["eventId"] != event["eventId"]
     assert scored["correlationId"] == event["correlationId"]
     copied = ("transferId", "senderAccountId", "recipientAccountId", "amount", "currency")

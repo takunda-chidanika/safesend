@@ -35,6 +35,15 @@ docker compose up -d --force-recreate --wait load-balancer
 
 The second is needed because NGINX reads its configuration only when it starts, and Compose does not notice that the file has changed. `bash infra/check_platform.sh` notices it.
 
+**Once, if your demo data is from before the change to US dollars**, delete it and start again. Old amounts would otherwise silently count as dollars, see `documentation/adr/0011-us-dollars.md`. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
+
+```bash
+docker compose down -v
+docker compose up -d --build --wait
+```
+
+Then add the demo customers again with the `psql` command above. A new installation does not need this.
+
 To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run `docker compose up -d --build --wait` again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running.
 
 ## What is open
@@ -72,7 +81,7 @@ Send it:
 ```bash
 printf 'Authorization: Bearer %s' "$TOKEN" | curl -i http://localhost:8080/api/transfers \
   -H @- -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" \
-  -d '{"senderAccountId":"11111111-1111-4111-8111-111111111111","recipientAccountNumber":"1000000002","amount":"100.00","currency":"ZAR"}'
+  -d '{"senderAccountId":"11111111-1111-4111-8111-111111111111","recipientAccountNumber":"1000000002","amount":"100.00","currency":"USD"}'
 ```
 
 The answer is `202`, and `X-Served-By` names the gateway. The token lasts 5 minutes. After a `502`, a `504` or no answer, repeat **only the last command**. It uses the same `KEY`, so the payment is not made twice. If the token has expired, get a new one first, but keep the `KEY`.

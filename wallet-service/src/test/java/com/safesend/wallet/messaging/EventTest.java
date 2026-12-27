@@ -173,7 +173,7 @@ abstract class EventTest extends WalletTest {
         return """
                 {"eventId":"%s","type":"case.resolved","version":1,"occurredAt":"2026-12-27T08:15:00Z",\
                 "correlationId":"%s","data":{"caseId":"%s","transferId":"%s","senderAccountId":"%s",\
-                "recipientAccountId":"%s","amount":"%s","currency":"ZAR","decision":"%s","resolvedBy":"%s"}}"""
+                "recipientAccountId":"%s","amount":"%s","currency":"USD","decision":"%s","resolvedBy":"%s"}}"""
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transfer, sender.id(),
                         recipient.id(), amount, decision, analyst);
     }
@@ -182,7 +182,7 @@ abstract class EventTest extends WalletTest {
         return """
                 {"eventId":"%s","type":"transfer.scored","version":1,"occurredAt":"2026-12-27T08:00:01Z",\
                 "correlationId":"%s","data":{"transferId":"%s","senderAccountId":"%s","recipientAccountId":"%s",\
-                "amount":"%s","currency":"ZAR","score":10,"decision":"%s","decidedBy":"NEW","reasons":["A_RULE"]}}"""
+                "amount":"%s","currency":"USD","score":10,"decision":"%s","decidedBy":"NEW","reasons":["A_RULE"]}}"""
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), transfer, sender.id(), recipient.id(), amount, decision);
     }
 

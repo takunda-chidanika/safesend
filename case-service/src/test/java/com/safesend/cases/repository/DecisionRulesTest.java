@@ -110,11 +110,12 @@ class DecisionRulesTest extends CaseTest {
         db.sql("""
                 INSERT INTO before_upgrade.cases (id, transfer_id, sender_account_id, recipient_account_id, amount,
                     currency, reasons, decided_by, correlation_id, status, held_since, opened_at)
-                SELECT id, transfer_id, sender_account_id, recipient_account_id, amount, currency, reasons, decided_by,
+                SELECT id, transfer_id, sender_account_id, recipient_account_id, amount, 'ZAR', reasons, decided_by,
                     correlation_id, status, held_since, opened_at FROM public.cases WHERE id = ?""")
                 .param(insertCase("5000.00", 1)).update();
 
-        flyway.target("latest").load().migrate();
+        // Not the latest, because V4 refuses every case from before US dollars. See UsDollarsMigrationTest.
+        flyway.target("3").load().migrate();
 
         assertThat(db.sql("SELECT status FROM before_upgrade.cases").query(String.class).list()).containsExactly("OPEN");
     }

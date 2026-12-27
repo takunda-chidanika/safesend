@@ -21,7 +21,7 @@
         "senderAccountId": { "$ref": "#/$defs/uuid" },
         "recipientAccountId": { "$ref": "#/$defs/uuid" },
         "amount": { "$ref": "#/$defs/amount" },
-        "currency": { "const": "ZAR" },
+        "currency": { "const": "USD" },
         "score": { "type": ["integer", "null"], "minimum": 0 },
         "decision": { "enum": ["APPROVE", "REVIEW", "BLOCK"] },
         "decidedBy": { "enum": ["OLD", "NEW"] },

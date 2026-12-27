@@ -2,10 +2,10 @@ package com.safesend.wallet.domain;
 
 import java.math.BigDecimal;
 
-/** An amount in rand, never negative, with exactly two decimals. */
+/** An amount in US dollars, never negative, with exactly two decimals. */
 public record Money(BigDecimal amount) {
 
-    public static final String CURRENCY = "ZAR";
+    public static final String CURRENCY = "USD";
     private static final int DECIMALS = 2;
     private static final int MAX_DIGITS = 15;
 
