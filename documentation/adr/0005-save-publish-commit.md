@@ -14,7 +14,7 @@
 
 **Why it decides once:** `transferId` is the primary key of `decisions`. A repeat finds the saved row and publishes the same text with the same `eventId`, which the wallet ignores if it already has it. The audit log then says `REPUBLISHED`: published on a later attempt, because the first may not have reached Kafka. If two services work on one transfer at the same moment, PostgreSQL lets one save, and the other publishes the saved decision. The same transfer with other details is an error, not a repeat.
 
-**When an event cannot be processed** fraud tries again without end, first after 1 second and later every 30. Only that partition is paused, so other customers continue. The log names the topic, partition and offset, never the content. ADR 0010 changes this for events that are wrong themselves: they will be set aside after three more tries. During an outage fraud still tries without end.
+**When an event cannot be processed** fraud tries again without end, first after 1 second and later every 30. Only that partition is paused, so other customers continue. The log names the topic, partition and offset, never the content. Since ADR 0010, events that are wrong themselves are set aside after three more tries. During an outage fraud still tries without end.
 
 **When Kafka does not answer:** the library's safe producer and its commit both retry without end, so each has a time limit here. Every 10 seconds the consumer also asks Kafka for its topics, because it would otherwise look idle during an outage. After a failure it reconnects, and `/health` answers `503` until it reads again.
 
