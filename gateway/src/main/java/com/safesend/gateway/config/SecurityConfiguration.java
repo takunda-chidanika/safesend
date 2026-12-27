@@ -39,8 +39,8 @@ import org.springframework.security.web.authentication.AuthenticationEntryPointF
 import org.springframework.util.StringUtils;
 
 /**
- * Who may pass the gateway. Copied from the wallet, because services share only contracts/. The wallet still checks every
- * token again.
+ * Who may pass the gateway. Copied from the wallet, because services share only contracts/. The service behind it still
+ * checks every token again.
  */
 @Configuration
 class SecurityConfiguration {
@@ -54,8 +54,8 @@ class SecurityConfiguration {
     private static final long WAIT_FOR_OTHER_REQUEST_MILLIS = 4_000;
 
     /**
-     * Checks no roles. The wallet refuses a wrong role and writes that to its audit log. If the gateway refused it first,
-     * the wallet would never see the attempt, and the entry would be missing.
+     * Checks no roles. The wallet and the case service refuse a wrong role and write that to their audit logs. If the
+     * gateway refused it first, they would never see the attempt, and the entry would be missing.
      */
     @Bean
     SecurityFilterChain closedByDefault(HttpSecurity http, JwtDecoder decoder, AuthenticationEntryPoint notLoggedIn,
@@ -67,6 +67,8 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, GatewayRoutes.TRANSFERS).authenticated()
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.TRANSFER, GatewayRoutes.ACCOUNT).authenticated()
+                        .requestMatchers(HttpMethod.GET, GatewayRoutes.CASES, GatewayRoutes.CASE).authenticated()
+                        .requestMatchers(HttpMethod.POST, GatewayRoutes.RESOLVE).authenticated()
                         .anyRequest().denyAll())
                 .addFilter(tokenFilter(decoder, notLoggedIn))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(notLoggedIn).accessDeniedHandler(closed))

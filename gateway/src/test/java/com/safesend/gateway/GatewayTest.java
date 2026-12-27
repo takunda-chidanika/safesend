@@ -23,12 +23,17 @@ public abstract class GatewayTest {
     protected static final String INSTANCE = "gateway-1";
     protected static final String ACCOUNT = "/api/accounts/11111111-1111-4111-8111-111111111111";
     protected static final String TRANSFER = "/api/transfers/33333333-3333-4333-8333-333333333333";
+    protected static final String CASES = "/api/cases";
+    protected static final String CASE = "/api/cases/44444444-4444-4444-8444-444444444444";
+    protected static final String NOTE = "The customer was on holiday";
+    protected static final String DECISION = "{\"decision\":\"APPROVE\",\"note\":\"" + NOTE + "\"}";
     protected static final String PAYMENT = """
             { "senderAccountId": "11111111-1111-4111-8111-111111111111",  "amount": "100.00", "note": "é" }
             """;
 
     protected static final TestKeycloak KEYCLOAK = new TestKeycloak();
     protected static final FakeWallet WALLET = new FakeWallet();
+    protected static final FakeWallet CASE_SERVICE = new FakeWallet();
     protected static final ConfigurableApplicationContext GATEWAY = startGateway(WALLET.url(), KEYCLOAK.keysUrl());
 
     protected final UUID customer = UUID.randomUUID();
@@ -37,11 +42,16 @@ public abstract class GatewayTest {
     @BeforeEach
     void forgetEarlierRequests() {
         WALLET.forget();
+        CASE_SERVICE.forget();
     }
 
     protected static ConfigurableApplicationContext startGateway(String walletUrl, String keysUrl) {
-        return start("--WALLET_URL=" + walletUrl, "--INSTANCE_NAME=" + INSTANCE, "--" + KEYS_PROPERTY + "=" + keysUrl,
-                "--" + ISSUER_PROPERTY + "=" + TestKeycloak.ISSUER);
+        return startGateway(walletUrl, CASE_SERVICE.url(), keysUrl);
+    }
+
+    protected static ConfigurableApplicationContext startGateway(String walletUrl, String casesUrl, String keysUrl) {
+        return start("--WALLET_URL=" + walletUrl, "--CASES_URL=" + casesUrl, "--INSTANCE_NAME=" + INSTANCE,
+                "--" + KEYS_PROPERTY + "=" + keysUrl, "--" + ISSUER_PROPERTY + "=" + TestKeycloak.ISSUER);
     }
 
     protected static ConfigurableApplicationContext start(String... settings) {
@@ -83,6 +93,10 @@ public abstract class GatewayTest {
     protected String payment() {
         return post("/api/transfers", PAYMENT, login(token), "Content-Type: application/json",
                 "Idempotency-Key: " + UUID.randomUUID());
+    }
+
+    protected String decision() {
+        return post(CASE + "/resolve", DECISION, login(token), "Content-Type: application/json");
     }
 
     protected static JsonNode json(Answer answer) {

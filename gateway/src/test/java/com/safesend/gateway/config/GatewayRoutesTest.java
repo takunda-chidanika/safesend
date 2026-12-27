@@ -24,6 +24,19 @@ class GatewayRoutesTest extends GatewayTest {
                 "POST /api/transfers HTTP/1.1", "GET " + TRANSFER + " HTTP/1.1", "GET " + ACCOUNT + " HTTP/1.1");
     }
 
+    @Test
+    void passesOnTheThreeCallsForAnalystsToTheCaseService() {
+        for (String request : List.of(request("GET " + CASES + "?status=OPEN", login(token)),
+                request("GET " + CASE, login(token)), decision())) {
+            Answer answer = send(request);
+            assertThat(answer.status()).isEqualTo(202);
+            assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
+        }
+        assertThat(CASE_SERVICE.received()).extracting(Received::requestLine).containsExactly(
+                "GET /api/cases?status=OPEN HTTP/1.1", "GET " + CASE + " HTTP/1.1", "POST " + CASE + "/resolve HTTP/1.1");
+        assertThat(WALLET.arrived()).isZero();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "GET /", "GET /api", "GET /api/", "GET /api/unknown", "GET /api/accounts", "GET /api/accounts/",
@@ -32,7 +45,14 @@ class GatewayRoutesTest extends GatewayTest {
             "DELETE /api/transfers", "DELETE /api/transfers/1", "HEAD /api/accounts/1", "HEAD /api/transfers",
             "OPTIONS /api/transfers", "OPTIONS /api/accounts/1", "GET /API/accounts/1", "GET /api/Accounts/1",
             "GET /api/%61ccounts/1", "POST /api/%74ransfers", "GET /api/accounts/%31",
-            "GET /api/fraud/comparison", "GET /actuator", "GET /actuator/env", "GET /actuator/health/",
+            "GET /api/cases/", "HEAD /api/cases", "POST /api/cases", "PUT /api/cases", "DELETE /api/cases",
+            "OPTIONS /api/cases", "GET /api/cases/1/", "HEAD /api/cases/1", "POST /api/cases/1", "PUT /api/cases/1",
+            "PATCH /api/cases/1", "DELETE /api/cases/1", "GET /api/cases/1/resolve", "HEAD /api/cases/1/resolve",
+            "PUT /api/cases/1/resolve", "PATCH /api/cases/1/resolve", "DELETE /api/cases/1/resolve",
+            "OPTIONS /api/cases/1/resolve", "POST /api/cases/1/resolve/", "POST /api/cases/1/resolve/1",
+            "POST /api/cases/1/Resolve", "POST /api/cases/1/reopen", "POST /api/cases/resolve", "GET /api/Cases",
+            "GET /api/case", "GET /api/%63ases?status=OPEN", "GET /api/cases/%31", "POST /api/cases/%31/resolve",
+            "POST /api/cases/1/%72esolve", "GET /api/fraud/comparison", "GET /actuator", "GET /actuator/env", "GET /actuator/health/",
             "GET /actuator/health/liveness", "HEAD /actuator/health", "POST /actuator/health", "GET /v3/api-docs",
             "GET /swagger-ui.html", "GET /error", "GET /login", "POST /login", "GET /logout", "POST /logout",
             "GET /.well-known/oauth-protected-resource"})
@@ -48,7 +68,9 @@ class GatewayRoutesTest extends GatewayTest {
             "GET /api/accounts/..%2ftransfers", "GET /api/accounts/%2f", "GET /api/accounts/%5c", "GET /api/accounts/1%00",
             "GET /api/accounts/%252e%252e", "GET /api/accounts/1;x=y", "GET /api;/accounts/1", "GET /api/accounts/1%3b",
             "POST /api/transfers;x", "GET /api/accounts/1%0d%0aX:y", "GET /api/accounts/\\..\\", "GET /api/accounts/{1}",
-            "GET /api/accounts/%zz", "PROPFIND /api/accounts/1", "get /api/accounts/1"})
+            "GET /api//cases", "GET /api/cases//1", "GET /api/cases/../accounts/1", "GET /api/cases/1%2fresolve",
+            "POST /api/cases/1;x/resolve", "POST /api/cases/1/resolve;x", "POST /api/cases/1%2fresolve",
+            "POST /api/cases//resolve", "POST /api/cases/../transfers", "GET /api/accounts/%zz", "PROPFIND /api/accounts/1", "get /api/accounts/1"})
     void aStrangeAddressIsClosed(String call) {
         assertRefused(call, 400, 400);
     }
@@ -97,5 +119,6 @@ class GatewayRoutesTest extends GatewayTest {
             assertThat(answer.body()).as(call).doesNotContain("Tomcat/", "Exception", "org.");
         }
         assertThat(WALLET.arrived()).isZero();
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 }

@@ -17,7 +17,7 @@ The Java versions differ on purpose, to show that each service can upgrade on it
 
 ## Start it
 
-You need Docker with Compose. The containers may use up to about 4.3 GB of memory together. First copy `.env.example` to `.env` and replace every value with your own password. Its comments say which characters need care. Then:
+You need Docker with Compose. The containers may use up to about 4.9 GB of memory together. First copy `.env.example` to `.env` and replace every value with your own password. Its comments say which characters need care. Then:
 
 ```bash
 docker compose up -d --build --wait
@@ -34,7 +34,8 @@ One published port, `http://localhost:8080`, for your own computer only:
 
 | Address | What it is |
 |---|---|
-| `/api/transfers`, `/api/transfers/{id}` and `/api/accounts/{id}` | The API. Every call needs a customer's token |
+| `/api/transfers`, `/api/transfers/{id}` and `/api/accounts/{id}` | Payments. Every call needs a customer's token |
+| `/api/cases?status=OPEN`, `/api/cases/{id}` and `/api/cases/{id}/resolve` | Held payments. Every call needs an analyst's token |
 | `/auth/realms/safesend/...` and `/auth/resources/` | Login, only the addresses it needs |
 
 Everything else on this port answers `404`, also `/` until the web app exists. The Keycloak admin console is closed there on purpose, see `infra/keycloak/README.md`. On Linux, a program on your own computer can still open the containers directly, past the load balancer. ADR 0007 explains this limit. Use `localhost` and not `127.0.0.1`, which is refused.
@@ -67,6 +68,48 @@ printf 'Authorization: Bearer %s' "$TOKEN" | curl -i http://localhost:8080/api/t
 
 The answer is `202`, and `X-Served-By` names the gateway. The token lasts 5 minutes. After a `502`, a `504` or no answer, repeat **only the last command**. It uses the same `KEY`, so the payment is not made twice. If the token has expired, get a new one first, but keep the `KEY`.
 
+## Decide about a held payment
+
+A payment of 5000.00 or more waits for an analyst, with the money reserved. To try it, send the payment above with a new `KEY` and the amount `5000.00`. Then log in as `analyst1`, with the password that you set as `DEMO_ANALYST_PASSWORD`:
+
+```bash
+read -rsp 'Password of analyst1: ' PASSWORD; echo
+TOKEN=$(printf '%s' "$PASSWORD" | curl -s http://localhost:8080/auth/realms/safesend/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=safesend-test -d username=analyst1 --data-urlencode password@- \
+  | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p')
+unset PASSWORD
+```
+
+List the open cases, the longest held first. A new one can take a few seconds to appear:
+
+```bash
+printf 'Authorization: Bearer %s' "$TOKEN" | curl -s -H @- 'http://localhost:8080/api/cases?status=OPEN'
+```
+
+Copy the `id` of a case and read it. The audit log records that you did:
+
+```bash
+CASE=the-id-from-the-list
+printf 'Authorization: Bearer %s' "$TOKEN" | curl -s -H @- "http://localhost:8080/api/cases/$CASE"
+```
+
+Then decide, with `APPROVE` or `REJECT`. This asks for your note, which can be about a customer, so it stays off the command line like the token:
+
+```bash
+read -rp 'Why? ' NOTE; NOTE=${NOTE//\\/\\\\}; NOTE=${NOTE//\"/\\\"}
+printf 'Authorization: Bearer %s' "$TOKEN" | curl -i "http://localhost:8080/api/cases/$CASE/resolve" \
+  -H @- -H 'Content-Type: application/json' -d @<(printf '{"decision":"APPROVE","note":"%s"}' "$NOTE")
+```
+
+- `200` means that the decision is saved. The wallet moves or releases the money a moment later.
+- A decision is final. Another one for the same case gets `409`.
+- After a `502`, a `504` or no answer, repeat only the last command. The same decision with the same note counts once.
+- A note with a 10-digit number gets `400`, because it could be an account number.
+
+The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
+
+## Check it
+
 `bash infra/demo/smoke.sh` checks the whole route on a fresh database, and `bash infra/check_platform.sh` checks the platform.
 
 ## Single points of failure
@@ -76,10 +119,11 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 | Part | If it stops |
 |---|---|
 | NGINX | Nothing answers on the published port |
-| Keycloak | Nobody can log in. Tokens already issued work until they expire, while the gateways and the wallet still have the keys |
+| Keycloak | Nobody can log in. Tokens already issued work until they expire, while the gateways and the services still have the keys |
 | PostgreSQL | No payments, no balances and no logins |
-| Kafka | Payments are accepted, but wait for their fraud check |
+| Kafka | Payments are accepted, but wait for their fraud check. Decisions of analysts are saved and wait too |
 | Wallet | No payments and no balances. A second one is planned |
+| Case service | Analysts cannot see or decide anything. Held payments get their case when it is back, if that is within 7 days |
 
 ## More
 

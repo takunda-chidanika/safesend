@@ -3,7 +3,7 @@
 # headers do not get through, normal use never meets the rate limits, and logs hold nothing secret.
 # Runs the real load balancer from docker-compose.yml against fake gateways that count requests (stub.py).
 # Needs Docker with Compose. Uses its own project and publishes no port, so the real stack can keep running.
-# It removes everything afterwards and is safe to run twice. Takes about three minutes.
+# It removes everything afterwards and is safe to run twice. Takes about three and a half minutes.
 # To test another configuration: bash load-balancer/test.sh /absolute/path/nginx.conf
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -43,6 +43,7 @@ total() { echo $(($(stub gateway-1 /count) + $(stub gateway-2 /count))); }
 start_as() { both ok; sleep 6; get "$ACCOUNT" > /dev/null; get "$ACCOUNT" > /dev/null; both "$1"; }
 
 ACCOUNT=/api/accounts/11111111-1111-4111-8111-111111111111
+CASE=/api/cases/33333333-3333-4333-8333-333333333333
 LOGIN=/auth/realms/safesend/protocol/openid-connect
 
 start_load_balancer() {
@@ -188,6 +189,8 @@ $LOGIN//token
 /api/..;/actuator/health
 /api/transfers;x=1
 /api//transfers
+/api//cases
+/api/cases/../../actuator/health
 /api/./transfers
 /api/transfers/..
 /api/accounts/%31
@@ -243,6 +246,15 @@ start_as close
 problem 502 'Try again in a moment' "http://localhost:8080$ACCOUNT"
 start_as hang
 problem 504 'same Idempotency-Key' -d '{}' http://localhost:8080/api/transfers
+# The whole text, so it says nothing about payments and keys, which a decision does not have.
+decision_unknown='"detail":"The result is unknown. The same decision with the same note can safely be sent again."}'
+start_as close
+problem 502 "$decision_unknown" -d '{}' "http://localhost:8080$CASE/resolve"
+same "POST for a case, close: the gateways received it once" "$(total)" 1
+problem 502 'Try again in a moment' "http://localhost:8080$CASE"
+start_as hang
+problem 504 "$decision_unknown" -d '{}' "http://localhost:8080$CASE/resolve"
+same "POST for a case, no answer: the gateways received it once" "$(total)" 1
 
 echo "== Rate limits"
 # Arguments: a status, number of requests, how many at once, path, options. Prints how many got that status.
@@ -280,6 +292,9 @@ same "another container reaches port 8080, but not the health check" "$(reach 80
 echo "== Logs"
 get /api/accounts/1000000001 > /dev/null
 get /api/SECRET-PATH > /dev/null
+get "/api/cases/SECRET-PATH/resolve" > /dev/null
+get /api/cases > /dev/null
+get "$CASE" > /dev/null
 request -X POST -d 'password=SECRET-BODY' "http://localhost:8080$LOGIN/token" > /dev/null
 # Docker may need a moment to store the last line.
 for _ in $(seq 20); do
@@ -287,7 +302,8 @@ for _ in $(seq 20); do
   grep -qF "POST $LOGIN/token 200" <<< "$logs" && break
   sleep 0.5
 done
-for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" 'GET (other) 200' "POST $LOGIN/token 200"; do
+for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" \
+  "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" 'GET (other) 200' "POST $LOGIN/token 200"; do
   grep -qF -- "$expected" <<< "$logs" && ok "the log shows: $expected" || bad "the log does not show: $expected"
 done
 if [ -z "$logs" ] || grep -qE 'SECRET|FORGED|1000000001|[?][a-z]|evil' <<< "$logs"; then

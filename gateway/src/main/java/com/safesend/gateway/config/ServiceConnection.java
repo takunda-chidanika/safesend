@@ -10,11 +10,15 @@ import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 
 /**
- * How the gateway talks to the wallet. A payment is never sent twice: there is no retry filter, and this client is
- * chosen by hand, because Java's older one can send a POST again when a kept connection turns out to be closed.
+ * How the gateway talks to the wallet and the case service. A payment or a decision is never sent twice: there is no
+ * retry filter, and this client is chosen by hand, because Java's older one can send a POST again when a kept connection
+ * turns out to be closed.
+ *
+ * <p>Both services share the client, and one that hangs does not hold up the other. Java keeps the connections of each
+ * address apart and does not limit their number, and the time limits count for each call.
  */
 @Configuration
-class WalletConnection {
+class ServiceConnection {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(1);
     /** For the whole call. Shorter than the 15 seconds of NGINX, so that the customer gets the gateway's clear answer. */
@@ -25,13 +29,13 @@ class WalletConnection {
         // The default, but a setting from outside must not be able to switch on that a POST is sent again.
         System.setProperty("jdk.httpclient.enableAllMethodRetry", "false");
         System.setProperty("jdk.httpclient.disableRetryConnect", "true");
-        // Seconds. The wallet closes an idle connection after 20, and a payment sent at that moment would be lost.
+        // Seconds. The services close an idle connection after 20, and a payment sent at that moment would be lost.
         System.setProperty("jdk.httpclient.keepalive.timeout", "10");
     }
 
     /** Spring Cloud Gateway uses this instead of choosing a client by what is on the classpath. */
     @Bean
-    ClientHttpRequestFactory walletClient() {
+    ClientHttpRequestFactory serviceClient() {
         HttpClient client = HttpClient.newBuilder()
                 // HTTP/2 has a case in which Java sends a POST again.
                 .version(Version.HTTP_1_1)

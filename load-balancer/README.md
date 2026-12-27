@@ -22,7 +22,7 @@ Only the name `localhost` works. Any other name, also `127.0.0.1`, gets `421`. O
 | The connection breaks after sending, or no answer in 15 seconds | Other gateway | `502` or `504`, and never sent again |
 | The gateway answers `502`, `503` or `504` | Goes to the caller | Goes to the caller |
 
-After a `502` or `504` for a payment, the result is unknown. Send it again **with the same `Idempotency-Key`**.
+After a `502` or `504` for a payment, the result is unknown. Send it again **with the same `Idempotency-Key`**. After one for an analyst's decision the result is unknown too, and the same decision with the same note can safely be sent again.
 
 A gateway that failed is left out for 5 seconds. One that comes back with another address is found through Docker's DNS.
 
@@ -41,4 +41,4 @@ docker compose up -d --force-recreate --wait load-balancer
 bash load-balancer/test.sh
 ```
 
-The test needs only Docker and takes about three minutes. It runs next to a running SafeSend, against small fake gateways in `stub.py` that count requests. At the end it adds the forbidden setting `non_idempotent` to a copy, to show that it would notice a second `POST`.
+The test needs only Docker and takes about three and a half minutes. It runs next to a running SafeSend, against small fake gateways in `stub.py` that count requests. At the end it adds the forbidden setting `non_idempotent` to a copy, to show that it would notice a second `POST`.

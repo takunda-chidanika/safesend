@@ -151,7 +151,7 @@ env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash load-balancer/test.sh || failed
 
 echo "== Networks"
 network_skipped=''
-parts=(load-balancer gateway-1 gateway-2 wallet fraud keycloak postgres kafka)
+parts=(load-balancer gateway-1 gateway-2 wallet cases fraud keycloak postgres kafka)
 existing=0
 missing=''
 for part in "${parts[@]}"; do
@@ -164,7 +164,8 @@ if [ "$existing" = 0 ]; then
 elif [ -n "$missing" ]; then
   echo "FAIL the networks cannot be checked, because these do not run:$missing"; failed=1
 else
-  # By address, because a name that is not found would not prove that the address cannot be reached.
+  # By address, because a name that is not found would not prove that the address cannot be reached. A service on
+  # two networks has two addresses, and closed means that neither can be reached.
   addresses() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(docker compose ps -q "$1")"; }
   # Arguments: from, to, port. Prints open, closed or unknown. All these images have nc.
   connects() {
@@ -184,18 +185,31 @@ else
   expect open wallet postgres 5432
   expect open wallet kafka 9092
   expect open wallet fraud 8000
+  expect open cases postgres 5432
+  expect open cases kafka 9092
   expect open load-balancer gateway-1 8080
   expect open load-balancer gateway-2 8080
   for gateway in gateway-1 gateway-2; do
     expect open "$gateway" wallet 8080
+    expect open "$gateway" cases 8080
     expect closed "$gateway" postgres 5432
     expect closed "$gateway" kafka 9092
     expect closed "$gateway" fraud 8000
   done
   expect closed load-balancer wallet 8080
+  expect closed load-balancer cases 8080
   expect closed load-balancer postgres 5432
   expect closed load-balancer kafka 9092
   expect closed load-balancer fraud 8000
+  # Fraud shares the network data with the wallet and the case service, so no network keeps it away from them. Only
+  # their token checks do. Its image has no nc. Any other error, such as no connection, prints no status.
+  for address in wallet:8080/api/accounts/11111111-1111-4111-8111-111111111111 'cases:8080/api/cases?status=OPEN'; do
+    code=$(docker compose exec -T fraud python -c 'import sys, urllib.error, urllib.request
+try: print(urllib.request.urlopen("http://" + sys.argv[1], timeout=5).status)
+except urllib.error.HTTPError as error: print(error.code)' "$address" < /dev/null 2> /dev/null)
+    [ "$code" = 401 ] && echo "ok   from fraud to ${address%%:*}: reachable, but refused without a token, 401" \
+      || { echo "FAIL from fraud to ${address%%:*}: ${code:-no answer}, expected 401"; failed=1; }
+  done
 fi
 
 echo "== Ports"

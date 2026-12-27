@@ -4,7 +4,7 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 
 > **Publish no port for this service.** Every call needs a customer's token, but there is no HTTPS, and health and the API documentation are open to anyone who can reach the wallet. Only the load balancer has a port, and it does not open those pages.
 >
-> **Kafka has no login.** Any container on the `data` network could publish a decision: PostgreSQL, fraud, Keycloak and the wallet itself. The audit actor of a decision, `fraud-service` or the analyst's user ID, is therefore assumed, not verified.
+> **Kafka has no login.** Any container on the `data` network could publish a decision: PostgreSQL, fraud, the case service, Keycloak and the wallet itself. The audit actor of a decision, `fraud-service` or the analyst's user ID, is therefore assumed, not verified.
 
 ## API
 
@@ -71,7 +71,7 @@ The reasons are in `documentation/adr/0004-apply-each-decision-once.md`.
 
 ## Analyst decisions
 
-The wallet reads `case.resolved` from Kafka in the same way, with the same locks, checks and endless retries. No service sends it yet.
+The wallet reads `case.resolved` from Kafka in the same way, with the same locks, checks and endless retries. The case service sends it, see `documentation/adr/0009-a-person-decides-held-payments.md`.
 
 | Decision | Money | Status |
 |---|---|---|

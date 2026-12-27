@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Proves that a payment goes from request to its end with no manual step: 100.00 is completed, and
-# 5000.00 is held for review. Also proves that nobody can use another customer's account, that both gateways
-# answer, and that only the listed addresses are open. Every login and request goes through the load balancer.
+# Proves that a payment goes from request to its end: 100.00 is completed by itself, and 5000.00 waits for an
+# analyst. The analyst rejects one of those, which releases the money, and approves another, which moves it.
+# Also proves that nobody can use another customer's account, that only an analyst can use the cases, that both
+# gateways answer, and that only the listed addresses are open. Every login and request goes through the load balancer.
 # Needs: Docker with Compose, and the stack running (docker compose up -d --build --wait).
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 #
-# It passes ONCE per fresh database. Customer 1 starts with 10000.00. Each run spends 100.00 and leaves
-# 5000.00 reserved, because nothing can close a review yet. That leaves 4900.00, too little for a second
-# run. Running it again is safe: it says that the money has run out, and sends nothing.
+# It passes ONCE per fresh database. Customer 1 starts with 10000.00. A run needs 5100.00 and spends it: 100.00,
+# and the 5000.00 that the analyst approves. That leaves 4900.00, too little for a second run. The rejected
+# 5000.00 comes back and costs nothing. Running it again is safe: it says that the money has run out, and sends
+# nothing. A run that stopped early can leave a payment held, and its money reserved until an analyst decides.
 # Do not send other payments for these two customers while it runs, because it compares their balances.
 #
 # It logs in with the client safesend-test, which is for local use and CI only. Passwords stay inside the
-# Keycloak container. Tokens travel over standard input, so neither is printed or on a command line.
+# Keycloak container. Tokens and notes travel over standard input, so none of these is printed or on a command line.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -112,6 +114,23 @@ check_refused() {
     || bad "access: $who pays from customer 1's account: ${code:-no answer}, expected $expected"
 }
 
+# Arguments: token or nothing, case, decision. The note goes over standard input, like every body.
+resolve() { call "$1" POST "/api/cases/$2/resolve" "{\"decision\":\"$3\",\"note\":\"Smoke test $marker\"}"; }
+
+# Arguments: who, their token or nothing, the expected status, a case.
+check_cases_refused() {
+  local who=$1 token=$2 expected=$3 id=$4
+  call "$token" GET '/api/cases?status=OPEN'
+  [ "$code" = "$expected" ] && ok "access: $who cannot list the cases, $code" \
+    || bad "access: $who lists the cases: ${code:-no answer}, expected $expected"
+  call "$token" GET "/api/cases/$id"
+  [ "$code" = "$expected" ] && ok "access: $who cannot read a case, $code" \
+    || bad "access: $who reads a case: ${code:-no answer}, expected $expected"
+  resolve "$token" "$id" APPROVE
+  [ "$code" = "$expected" ] && ok "access: $who cannot decide about a case, $code" \
+    || bad "access: $who decides about a case: ${code:-no answer}, expected $expected"
+}
+
 # Arguments: who, their user ID, the reason. The read and the payment above must each have an entry.
 check_refusal_audit() {
   local count
@@ -127,29 +146,80 @@ read_money() {
 }
 
 # Sends one payment and sets transfer_id. The answer holds an account number, so it is never printed.
+# Arguments: amount, and a name for the key, because the same key would be the same payment.
 send() {
   local amount=$1
-  call "$customer_1_token" POST /api/transfers "$(payment "$amount")" "$run-${amount/./-}"
+  call "$customer_1_token" POST /api/transfers "$(payment "$amount")" "$run-$2"
   [ "$code" = 202 ] || stop "send $amount: the payment was not accepted, status ${code:-no answer}"
   transfer_id=$(grep -oP '"id":"\K[^"]*' <<< "$answer")
   [[ "$transfer_id" =~ ^$UUID$ ]] || stop "send $amount: the answer has no transfer ID"
   ok "send $amount: accepted as transfer $transfer_id"
 }
 
-# Waits until the payment has the expected status. Any other status than PENDING is final here.
+# Waits until the payment has the expected status. Only PENDING, and the status it has now, may come before it.
+# Arguments: amount, transfer, expected status, and the status it has now, if that is not PENDING.
 wait_for() {
-  local amount=$1 id=$2 expected=$3 status='' deadline=$((SECONDS + WAIT_SECONDS))
+  local amount=$1 id=$2 expected=$3 now=${4:-PENDING} status='' deadline=$((SECONDS + WAIT_SECONDS))
   while [ "$SECONDS" -lt "$deadline" ]; do
     call "$customer_1_token" GET "/api/transfers/$id"
     status=''
     [ "$code" = 200 ] && status=$(grep -oP '"status":"\K[^"]*' <<< "$answer")
     case "$status" in
       "$expected") ok "wait for $amount: $expected"; return ;;
-      PENDING | '') sleep 1 ;;
+      PENDING | '' | "$now") sleep 1 ;;
       *) stop "wait for $amount: expected $expected, but it is $status" ;;
     esac
   done
   stop "wait for $amount: expected $expected within $WAIT_SECONDS seconds, last seen: ${status:-status code ${code:-missing}}"
+}
+
+# Waits until the payment has a case, and sets case_id. After a start, the case service needs some seconds before it
+# reads from Kafka, so a case is not there at once.
+wait_for_case() {
+  local id=$1 deadline=$((SECONDS + WAIT_SECONDS))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    case_id=$(query case "SELECT id FROM cases WHERE transfer_id = '$id'")
+    [[ "$case_id" =~ ^$UUID$ ]] && { ok "case: transfer $id has case $case_id"; return; }
+    sleep 1
+  done
+  stop "case: transfer $id has no case after $WAIT_SECONDS seconds"
+}
+
+# Sends the analyst's decision. Arguments: case, decision, the status that the case then has.
+decide() {
+  local id=$1 decision=$2 status=$3
+  resolve "$analyst_token" "$id" "$decision"
+  [ "$code" = 200 ] && [[ "$answer" == *"\"status\":\"$status\""* ]] \
+    || stop "decide: $decision was not accepted, status ${code:-no answer}"
+  ok "decide: the analyst's $decision is saved, 200 and $status"
+}
+
+# The payment's one correlation ID must also link the case, the reading, the decision and what the wallet did.
+# Arguments: name, transfer, case, how often it was read, the analyst's decision, the wallet's result.
+check_case_audit() {
+  local name=$1 id=$2 case_id=$3 reads=$4 decided=$5 settled=$6 correlation count
+  correlation=$(query wallet "SELECT correlation_id FROM audit_log WHERE entity_id = '$id' AND outcome = 'ACCEPTED'")
+  count=$(query case "SELECT count(*) FILTER (WHERE action = 'OPEN_CASE' AND outcome = 'OPENED' AND actor = 'fraud-service'),
+    count(*) FILTER (WHERE action = 'READ_CASE' AND outcome = 'ALLOWED' AND actor = '$ANALYST'),
+    count(*) FILTER (WHERE action = 'RESOLVE_CASE' AND outcome = '$decided' AND actor = '$ANALYST')
+    FROM audit_log WHERE entity_id = '$case_id' AND correlation_id = '$correlation'")
+  [ "$count" = "1 $reads 1" ] && ok "audit of $name: case_db has 1 OPENED, $reads times read by the analyst, 1 $decided, with the correlation ID of the payment" \
+    || bad "audit of $name: case_db has opened, read and $decided: ${count:-no answer}, expected 1 $reads 1"
+  count=$(query wallet "SELECT count(*) FROM audit_log WHERE entity_id = '$id' AND action = 'APPLY_ANALYST_DECISION'
+    AND outcome = '$settled' AND actor = '$ANALYST' AND correlation_id = '$correlation'")
+  [ "$count" = 1 ] && ok "audit of $name: wallet_db has $settled by the analyst with the same correlation ID" \
+    || bad "audit of $name: wallet_db has ${count:-no answer}, not 1, $settled entry by the analyst"
+}
+
+# Arguments: where, the text. An empty text would pass without proving anything.
+check_no_note() {
+  if [ -z "$2" ]; then
+    bad "notes: could not read $1, or nothing is there"
+  elif [[ "$2" == *"$marker"* ]]; then
+    bad "notes: an analyst's note is in $1"
+  else
+    ok "notes: none in $1"
+  fi
 }
 
 # One correlation ID must link the request, the fraud decision and the settlement.
@@ -183,6 +253,8 @@ available=$((sender_balance - sender_reserved))
 ok "money: customer 1 has enough for this run"
 
 run="smoke-$(date +%s)-$$-$RANDOM"
+# In every note, to look for it later. Only letters, because a note with 10 digits is refused.
+marker=$(tr '0-9' 'g-p' < /proc/sys/kernel/random/uuid | tr -d '-')
 
 echo "== Login"
 customer_1_token=$(login customer1 DEMO_CUSTOMER_PASSWORD) || stop "login: no token for customer1. Is Keycloak running and healthy?"
@@ -223,9 +295,9 @@ check_refusal_audit "the analyst" "$ANALYST" WRONG_ROLE
 check_refusal_audit "customer 2" "$CUSTOMER_2" NOT_OWNER
 
 echo "== Payments"
-send 100.00
+send 100.00 small
 small=$transfer_id
-send 5000.00
+send 5000.00 to-reject
 large=$transfer_id
 wait_for 100.00 "$small" COMPLETED
 wait_for 5000.00 "$large" IN_REVIEW
@@ -233,24 +305,113 @@ call "$customer_2_token" GET "/api/transfers/$small"
 [ "$code" = 404 ] && ok "access: customer 2 cannot read customer 1's payment, 404" \
   || bad "access: customer 2 reads customer 1's payment: ${code:-no answer}, expected 404"
 
-echo "== Money"
-after=$(read_money) || stop "money: could not read the balances after the payments"
-read -r sender_balance_after sender_reserved_after recipient_balance_after recipient_reserved_after <<< "$after"
 compare() {
   local change=$(($3 - $2))
   [ "$change" = "$4" ] && ok "$1 changed by $4 cents" || bad "$1 changed by $change cents, expected $4"
 }
-compare "money: sender balance" "$sender_balance" "$sender_balance_after" -10000
-compare "money: sender reserved" "$sender_reserved" "$sender_reserved_after" 500000
-compare "money: recipient balance" "$recipient_balance" "$recipient_balance_after" 10000
-compare "money: recipient reserved" "$recipient_reserved" "$recipient_reserved_after" 0
+# Arguments: how much each has changed since the start, in cents: the sender's balance and reserved money, then the
+# recipient's.
+check_money() {
+  local after
+  after=$(read_money) || stop "money: could not read the balances after the payments"
+  read -r sender_balance_after sender_reserved_after recipient_balance_after recipient_reserved_after <<< "$after"
+  compare "money: sender balance" "$sender_balance" "$sender_balance_after" "$1"
+  compare "money: sender reserved" "$sender_reserved" "$sender_reserved_after" "$2"
+  compare "money: recipient balance" "$recipient_balance" "$recipient_balance_after" "$3"
+  compare "money: recipient reserved" "$recipient_reserved" "$recipient_reserved_after" "$4"
+}
+
+echo "== Money"
+check_money -10000 500000 10000 0
+
+echo "== Cases"
+wait_for_case "$large"
+rejected_case=$case_id
+call "$analyst_token" GET '/api/cases?status=OPEN'
+if [ "$code" = 200 ] && [[ "$answer" == *"\"id\":\"$rejected_case\""* ]]; then
+  ok "list: the analyst sees the case"
+  # Reading the list is not recorded, so it must not say whose payment it is.
+  [[ "$answer" == *"$large"* || "$answer" == *"$SENDER"* || "$answer" == *"$RECIPIENT"* ]] \
+    && bad "list: it names a transfer or an account" || ok "list: it names no transfer and no account"
+else
+  bad "list: the analyst does not see the case, status ${code:-no answer}"
+fi
+
+last_case_audit_id=$(query case "SELECT coalesce(max(id), 0) FROM audit_log") || stop "access: could not read case_db's audit log"
+check_cases_refused "nobody, without a token," "" 401 "$rejected_case"
+check_cases_refused "customer 1" "$customer_1_token" 403 "$rejected_case"
+refused=$(query case "SELECT string_agg(action, ',' ORDER BY action) FROM audit_log WHERE id > $last_case_audit_id
+  AND actor = '$CUSTOMER_1' AND outcome = 'REFUSED' AND reason_code = 'WRONG_ROLE'")
+[ "$refused" = LIST_CASES,READ_CASE,RESOLVE_CASE ] && ok "audit of refusals: case_db has all three WRONG_ROLE entries of customer 1" \
+  || bad "audit of refusals: case_db has these WRONG_ROLE entries of customer 1: ${refused:-none}"
+
+call "$analyst_token" GET "/api/cases/$rejected_case"
+[ "$code" = 200 ] && [[ "$answer" == *"\"transferId\":\"$large\""* && "$answer" == *'"amount":"5000.00"'* \
+  && "$answer" == *'"status":"OPEN"'* && "$answer" == *AMOUNT_AT_OR_OVER_LIMIT* ]] \
+  && ok "read: the case is still open, and shows the payment and the reason" \
+  || bad "read: status ${code:-no answer}, or the case is not open or shows other details"
+
+echo "== Reject"
+decide "$rejected_case" REJECT REJECTED
+first_answer=$answer
+wait_for "the rejected 5000.00" "$large" REJECTED IN_REVIEW
+check_money -10000 0 10000 0
+resolve "$analyst_token" "$rejected_case" APPROVE
+[ "$code" = 409 ] && [[ "$answer" == *ALREADY_RESOLVED* ]] && ok "final: another decision about the same case gets 409" \
+  || bad "final: another decision about the same case gets ${code:-no answer}, expected 409 and ALREADY_RESOLVED"
+resolve "$analyst_token" "$rejected_case" REJECT
+[ "$code" = 200 ] && [ "$answer" = "$first_answer" ] && ok "final: the same decision again gets 200 and the same answer" \
+  || bad "final: the same decision again gets ${code:-no answer}, or another answer"
+call "$analyst_token" GET "/api/cases/$rejected_case"
+# This shows that the marker was really saved. Otherwise looking for it below would prove nothing.
+[ "$code" = 200 ] && [[ "$answer" == *"$marker"* ]] && ok "read: the decided case shows its note to the analyst" \
+  || bad "read: the decided case does not show its note, status ${code:-no answer}"
+
+echo "== Approve"
+send 5000.00 to-approve
+approved=$transfer_id
+wait_for 5000.00 "$approved" IN_REVIEW
+wait_for_case "$approved"
+approved_case=$case_id
+decide "$approved_case" APPROVE APPROVED
+wait_for "the approved 5000.00" "$approved" COMPLETED IN_REVIEW
+check_money -510000 0 510000 0
 
 echo "== Audit logs"
 check_audit 100.00 "$small" APPROVE COMPLETED
 check_audit 5000.00 "$large" REVIEW IN_REVIEW
+check_audit "the second 5000.00" "$approved" REVIEW IN_REVIEW
+check_case_audit "the rejected 5000.00" "$large" "$rejected_case" 2 REJECTED REJECTED
+check_case_audit "the approved 5000.00" "$approved" "$approved_case" 0 APPROVED COMPLETED
+count=$(query case "SELECT count(*) FILTER (WHERE outcome = 'REPLAYED'), count(*) FILTER (WHERE reason_code = 'ALREADY_RESOLVED')
+  FROM audit_log WHERE entity_id = '$rejected_case' AND action = 'RESOLVE_CASE' AND actor = '$ANALYST'")
+[ "$count" = "1 1" ] && ok "audit of repeats: case_db has the repeated and the refused decision" \
+  || bad "audit of repeats: case_db has repeated and refused: ${count:-no answer}, expected 1 1"
+
+echo "== Events"
+# Ends when nothing has arrived for 10 seconds.
+events=$(docker compose exec -T -e KAFKA_HEAP_OPTS=-Xmx128m kafka timeout 60 /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 --include 'transfer[.]requested|transfer[.]scored|case[.]resolved' --from-beginning \
+  --timeout-ms 10000 < /dev/null 2> /dev/null)
+for id in "$rejected_case" "$approved_case"; do
+  count=$(query case "SELECT count(*) FROM outbox WHERE payload::jsonb -> 'data' ->> 'caseId' = '$id'")
+  # Kafka may have an event twice, but then with the same event ID.
+  sent=$(grep -F "\"caseId\":\"$id\"" <<< "$events" | grep -oP '"eventId":"\K[^"]*' | sort -u | wc -l)
+  [ "$count $sent" = "1 1" ] && ok "events: case $id has one event, and Kafka has it" \
+    || bad "events: case $id has ${count:-no answer} saved and $sent different events in Kafka, expected 1 and 1"
+done
+
+echo "== Notes"
+check_no_note "Kafka" "$events"
+check_no_note "the saved events of the wallet" "$(query wallet "SELECT payload FROM outbox")"
+check_no_note "the saved events of fraud" "$(query fraud "SELECT event FROM decisions")"
+check_no_note "the saved events of the case service" "$(query case "SELECT payload FROM outbox")"
+for name in wallet fraud case; do
+  check_no_note "the audit log in ${name}_db" "$(query "$name" "SELECT a::text FROM audit_log a")"
+done
 
 echo "== Service logs"
-for service in load-balancer gateway-1 gateway-2 wallet fraud; do
+for service in load-balancer gateway-1 gateway-2 wallet cases fraud; do
   # An empty log would pass without proving anything. A matching line is not printed, only that there is one.
   if ! logs=$(docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null) || [ -z "$logs" ]; then
     bad "logs: could not read the $service log, or it is empty"
@@ -267,15 +428,17 @@ log=$(cat)
 [ -n "$log" ] && [ -n "$DEMO_CUSTOMER_PASSWORD" ] && [ -n "$DEMO_ANALYST_PASSWORD" ] &&
   [[ "$log" != *"$DEMO_CUSTOMER_PASSWORD"* && "$log" != *"$DEMO_ANALYST_PASSWORD"* ]]
 IN_CONTAINER
-for service in load-balancer gateway-1 gateway-2 postgres kafka keycloak wallet fraud; do
+for service in load-balancer gateway-1 gateway-2 postgres kafka keycloak wallet cases fraud; do
   if ! logs=$(docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null) || [ -z "$logs" ]; then
     bad "logs: could not read the $service log, or it is empty"
   elif grep -qE 'eyJ[A-Za-z0-9_-]+[.]eyJ' <<< "$logs"; then
     bad "logs: the $service log contains a token"
   elif ! docker compose exec -T keycloak bash -c "$NO_PASSWORD" <<< "$logs"; then
     bad "logs: the $service log contains a demo password, or could not be checked"
+  elif [[ "$logs" == *"$marker"* ]]; then
+    bad "logs: the $service log contains an analyst's note"
   else
-    ok "logs: the $service log contains no token and no demo password"
+    ok "logs: the $service log contains no token, no demo password and no note"
   fi
 done
 
