@@ -18,7 +18,7 @@
 
 **Why locks in ID order:** two customers paying each other would otherwise each hold one account and wait for the other. The locks also come before reading the transfer, so its status cannot be out of date.
 
-**When a decision cannot be applied** the wallet tries again without end, first after 1 second and later every 30. This covers a database outage, unreadable JSON, an unknown version, details that do not match and an event ID used for another payment. Spring's default gives up after some attempts, and the customer's money would stay reserved without anyone noticing. ADR 0010 changes this for events that are wrong themselves: they will be set aside after three more tries. During an outage the wallet still tries without end.
+**When a decision cannot be applied** the wallet tries again without end, first after 1 second and later every 30. This covers a database outage, unreadable JSON, an unknown version, details that do not match and an event ID used for another payment. Spring's default gives up after some attempts, and the customer's money would stay reserved without anyone noticing. Since ADR 0010, events that are wrong themselves are set aside after three more tries. During an outage the wallet still tries without end.
 
 **Cost:** one bad event holds back the later ones in its partition, about a sixth of the senders. Each partition has its own thread, so the others continue. The log names the topic, partition and offset, never the content.
 

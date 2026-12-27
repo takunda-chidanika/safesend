@@ -88,15 +88,40 @@ The service reads `transfer.scored` from Kafka, in its own consumer group. So it
 
 - **`REVIEW` opens a case.** `APPROVE` and `BLOCK` are skipped and leave no row. Of those events only the type, version and decision are checked.
 - **One case per payment.** Kafka can deliver an event twice. The event ID, the case and the audit entry are saved in one transaction, and a unique key on the transfer decides if two arrive at once. A repeat changes nothing.
-- **A contradiction is an error:** the same transfer with other details, or an event ID that was used for another transfer. `processed_events` keeps the transfer of each event ID to notice that. Another time in the event is not a contradiction: the payment is the same, so the case keeps its first time.
-- **An event that cannot be used is tried again without end**, and holds back the later events in its partition. Skipping it would hide a held payment from everyone. Look for `will be tried again` in the log, with the topic, partition and offset, never the content. Kafka deletes events after 7 days, so act before that.
+- **A contradiction makes the event wrong:** the same transfer with other details, or an event ID that was used for another transfer. `processed_events` keeps the transfer of each event ID to notice that. Another time in the event is not a contradiction: the payment is the same, so the case keeps its first time.
+- A wrong event is set aside, see below. After any other failure the event is tried again without end.
 - While Kafka is down the service starts and shows the cases that it has.
 
 The reasons are the same as in `documentation/adr/0004-apply-each-decision-once.md`.
 
+## Events that fail
+
+| What went wrong | What happens |
+|---|---|
+| The event itself: `UNREADABLE_EVENT`, `DETAILS_DO_NOT_MATCH` or `EVENT_ID_REUSED` | Tried again after 1, 2 and 4 seconds, then set aside. The events behind it continue |
+| Anything else: the database or Kafka is down, a time limit, a stored case that cannot be read, or an unknown error | Tried again without end, after 1 second at first and 30 at most. It holds back the later events in its partition |
+
+Only the exception `WrongEvent` sets an event aside. An error that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
+
+- **A `REVIEW` event that was set aside usually means that a held payment has no case.** No analyst sees it, and its money stays reserved until the cause is repaired and the event is run again. The next section finds such payments.
+- **After a contradiction there can be a case.** With `DETAILS_DO_NOT_MATCH` the payment always has one, and its details may be the wrong ones. With `EVENT_ID_REUSED` it may have one too. The command in the next section does not list such a payment. The audit log shows it, see "Look up a refused event".
+- An unreadable event is set aside even if it was an `APPROVE` or `BLOCK`, which need no case. Nobody can know.
+- **Order:** the service writes `REFUSED` to the audit log, copies the event to `cases.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
+- **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
+- **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
+- **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content. Nobody is told, so somebody has to look.
+- **A Java `Error`**, such as no memory left, stops the service from reading Kafka at all until it is restarted. The event is neither set aside nor passed over. The log then says `Stopping container due to an Error`, and health does not show it.
+- While an outage lasts, act within 7 days. Kafka then deletes the waiting events.
+- If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
+
 ## Find held payments without a case
 
-A payment that was held for more than 7 days before this service first started gets no case, because Kafka has deleted its event. This lists the transfer IDs of payments that wait for a person but have no case. Run it in Bash, from the root of the repository:
+A held payment has no case in two situations:
+
+- **Its event was set aside**, and no other event opened a case. The money stays reserved until the cause is repaired and the event is run again from `cases.dead-letter`. Kafka keeps it there for 30 days.
+- **It was held for more than 7 days before this service first started.** Kafka has deleted its event, and nothing repairs such a payment yet. Its money stays reserved.
+
+This lists the transfer IDs of payments that wait for a person but have no case. Run it in Bash, from the root of the repository:
 
 ```bash
 ids() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1_user" -d "$1_db" -qtAc "$2" < /dev/null; }
@@ -109,7 +134,22 @@ held=$(ids wallet "SELECT id FROM transfers WHERE status = 'IN_REVIEW'") \
 - No service reads another's database here. You ask each database as its own user, and your computer compares the two lists.
 - Without the last line the check failed, and an empty list means nothing.
 - A payment held a moment ago can be in the list until its event is read. Run it again after a minute.
-- Nothing repairs such a payment yet. Its money stays reserved.
+- It cannot find a payment that has a case with wrong details. Look at the refused events for that.
+
+### Look up a refused event
+
+`event_position` in the audit log is the same position as in the technical log and in the headers of the copy. This lists every refused event, with the case that has the same correlation ID:
+
+```bash
+docker compose exec -T postgres psql -U case_user -d case_db -c "
+  SELECT a.occurred_at, a.event_position, a.reason_code, a.correlation_id, c.id AS case_id, c.status
+  FROM audit_log a LEFT JOIN cases c ON c.correlation_id = a.correlation_id
+  WHERE a.action = 'READ_EVENT' ORDER BY a.id" < /dev/null
+```
+
+- For one event, add `AND a.event_position = 'transfer.scored/3/17'`. To find everything about one payment, search `audit_log` by its `correlation_id`.
+- **`DETAILS_DO_NOT_MATCH`:** compare the case with the payment in the wallet before anybody decides about it. The entry does not say which details differ, because the audit log holds no amounts.
+- **An empty `case_id` does not prove that there is no case.** The correlation ID comes from the refused event and can be wrong too. If the event had no readable one, it is calculated from the position and matches nothing.
 
 ## Audit log
 
@@ -118,12 +158,14 @@ held=$(ids wallet "SELECT id FROM transfers WHERE status = 'IN_REVIEW'") \
 | `OPEN_CASE` | `OPENED` or `REPLAYED` | `fraud-service` |
 | `READ_CASE` | `ALLOWED`, or `REFUSED` with `CASE_NOT_FOUND` | The analyst's user ID |
 | `RESOLVE_CASE` | `APPROVED`, `REJECTED` or `REPLAYED`, or `REFUSED` with `CASE_NOT_FOUND` or `ALREADY_RESOLVED` | The analyst's user ID |
+| `READ_EVENT` | `REFUSED` with the reason and `event_position` | `case-service` |
 | `LIST_CASES`, `READ_CASE`, `RESOLVE_CASE` or `OTHER` | `REFUSED` with `WRONG_ROLE` or `CONFLICTING_ROLES` | The caller's user ID |
 
 - **Reading a case is recorded before it is shown**, because staff then see someone else's payment. If the entry cannot be saved, the answer is `500` and not the case.
 - A decision and its entry are saved together. If the entry cannot be saved, nothing is decided.
 - A refusal that cannot be recorded is also a `500`, never access.
 - Entries about an existing case carry the payment's correlation ID, so everything about one payment can be found together.
+- `READ_EVENT` is an event that was set aside. Its `entity_id` is calculated from the position, because the event may have no readable ID. An event that is still being tried again is only in the technical log.
 - Not in it: the list, malformed input, and requests without a valid token. Those go to the technical log.
 - Triggers refuse changes to `audit_log`. They stop mistakes, not an attacker with the service's password: `case_user` owns the table, so it could remove the triggers.
 

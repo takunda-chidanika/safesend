@@ -26,7 +26,7 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
-        # Milliseconds. The relay waits at most this long for one event, then tries it again.
+        # Milliseconds. The relay, and the copy of a wrong event, wait at most this long, then try again.
         max.block.ms: 10000
         request.timeout.ms: 10000
         delivery.timeout.ms: 30000
@@ -37,6 +37,9 @@ spring:
       auto-offset-reset: earliest
       # Spring commits an offset only after the listener has finished.
       enable-auto-commit: false
+      # Not text. Bytes that are not UTF-8 would be replaced, and the copy of a wrong event must be exact.
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
       properties:
         # Milliseconds, about a year. The name of a stopped Kafka may not resolve. By default that error would stop
         # the service from starting. With this, the consumer keeps looking the name up in the background.

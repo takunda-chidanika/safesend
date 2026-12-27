@@ -45,6 +45,7 @@ public abstract class CaseTest {
 
     protected static final String SCORED = "transfer.scored";
     protected static final String RESOLVED = "case.resolved";
+    protected static final String DEAD_LETTERS = "cases.dead-letter";
     protected static final int PARTITIONS = 6;
     protected static final String ISSUER_PROPERTY = "spring.security.oauth2.resourceserver.jwt.issuer-uri";
     protected static final String KEYS_PROPERTY = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri";
@@ -66,11 +67,12 @@ public abstract class CaseTest {
     static {
         POSTGRES.start();
         KAFKA.start();
-        // As in infra/kafka/create-topics.sh. Left to the broker, the topic would get a single partition.
+        // As in infra/kafka/create-topics.sh. Left to the broker, a topic would get a single partition.
         try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1),
-                    new NewTopic(RESOLVED, PARTITIONS, (short) 1))).all().toCompletionStage()
-                    .toCompletableFuture().join();
+                    new NewTopic(RESOLVED, PARTITIONS, (short) 1), new NewTopic(DEAD_LETTERS, 1, (short) 1)
+                            .configs(Map.of("max.message.bytes", "2097152"))))
+                    .all().toCompletionStage().toCompletableFuture().join();
         }
     }
 

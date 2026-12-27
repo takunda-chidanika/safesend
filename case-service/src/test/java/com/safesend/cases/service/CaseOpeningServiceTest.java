@@ -7,7 +7,9 @@ import com.safesend.cases.CaseTest;
 import com.safesend.cases.domain.HeldPayment;
 import com.safesend.cases.domain.Money;
 import com.safesend.cases.domain.ReviewRequest;
+import com.safesend.cases.domain.WrongEvent;
 import com.safesend.cases.enums.DecidedBy;
+import com.safesend.cases.enums.WrongEventReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collections;
@@ -62,7 +64,7 @@ class CaseOpeningServiceTest extends CaseTest {
         List<Callable<Boolean>> calls = payments.stream().<Callable<Boolean>>map(each -> () -> {
             try {
                 return opening(event, each).call();
-            } catch (IllegalStateException e) {
+            } catch (WrongEvent e) {
                 return false;
             }
         }).toList();
@@ -78,8 +80,8 @@ class CaseOpeningServiceTest extends CaseTest {
                 new Money(new BigDecimal("5000.01")), payment.score(), payment.reasons(), payment.decidedBy());
         UUID secondEvent = UUID.randomUUID();
 
-        assertRefused(event, other, "other details");
-        assertRefused(secondEvent, other, "other details");
+        assertRefused(event, other, WrongEventReason.DETAILS_DO_NOT_MATCH, "other details");
+        assertRefused(secondEvent, other, WrongEventReason.DETAILS_DO_NOT_MATCH, "other details");
 
         assertThat(openings(payment.transferId())).containsExactly("OPENED");
         assertThat(isRemembered(secondEvent)).isFalse();
@@ -93,8 +95,8 @@ class CaseOpeningServiceTest extends CaseTest {
         HeldPayment known = payment("5000.00");
         cases.open(new ReviewRequest(UUID.randomUUID(), UUID.randomUUID(), HELD_SINCE, known));
 
-        assertRefused(event, unknown, "another transfer");
-        assertRefused(event, known, "another transfer");
+        assertRefused(event, unknown, WrongEventReason.EVENT_ID_REUSED, "another transfer");
+        assertRefused(event, known, WrongEventReason.EVENT_ID_REUSED, "another transfer");
 
         assertThat(casesFor(unknown.transferId())).isZero();
         assertThat(openings(known.transferId())).containsExactly("OPENED");
@@ -125,9 +127,10 @@ class CaseOpeningServiceTest extends CaseTest {
                 .containsOnly("OPENED", "REPLAYED");
     }
 
-    private void assertRefused(UUID eventId, HeldPayment held, String message) {
+    private void assertRefused(UUID eventId, HeldPayment held, WrongEventReason reason, String message) {
         assertThatThrownBy(() -> cases.open(new ReviewRequest(eventId, UUID.randomUUID(), HELD_SINCE, held)))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining(message)
+                .isInstanceOfSatisfying(WrongEvent.class, wrong -> assertThat(wrong.reason()).isEqualTo(reason))
+                .hasMessageContaining(message)
                 .hasMessageNotContaining(held.transferId().toString());
     }
 
