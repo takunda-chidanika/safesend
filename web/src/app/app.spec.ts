@@ -9,8 +9,19 @@ import { KEYCLOAK } from './core/keycloak';
 import { Session } from './core/session';
 import { FakeKeycloak } from '../testing/fake-keycloak';
 import { CasesApi } from './features/cases/cases-api';
+import { ComparisonApi, ComparisonResult } from './features/comparison/comparison-api';
 import { LegalFiles } from './features/legal/legal-files';
 
+const NO_PAYMENTS: ComparisonResult = {
+  mode: 'SHADOW',
+  total: 0,
+  compared: 0,
+  agreed: 0,
+  notCompared: { onlyOldRule: 0, newRulesFailed: 0 },
+  pairs: [],
+  disagreements: [],
+  hasMore: false,
+};
 const CASE = '/cases/33333333-3333-4333-8333-333333333333';
 
 describe('App', () => {
@@ -29,6 +40,7 @@ describe('App', () => {
           provide: CasesApi,
           useValue: { open: () => of({ cases: [], hasMore: false }), read: () => NEVER },
         },
+        { provide: ComparisonApi, useValue: { read: () => of(NO_PAYMENTS) } },
         { provide: LegalFiles, useValue: { read: () => of([]) } },
         { provide: KEYCLOAK, useFactory: () => keycloak.asKeycloak() },
       ],
@@ -47,7 +59,8 @@ describe('App', () => {
   }
 
   const heading = () => page.querySelector('main h1')?.textContent;
-  const menu = () => page.querySelector('nav')?.textContent?.trim();
+  const menu = () =>
+    [...page.querySelectorAll('nav a')].map((link) => link.textContent?.trim()).join(', ');
   const button = (name: string) =>
     [...page.querySelectorAll('button')].find((item) => item.textContent?.trim() === name);
 
@@ -57,11 +70,13 @@ describe('App', () => {
     ['/', undefined, 'Welcome to SafeSend', 'Start'],
     ['/terms', undefined, 'Terms of use', 'Start'],
     ['/', ['customer'], 'Payments', 'Payments'],
-    ['/', ['analyst'], 'Cases', 'Cases'],
+    ['/', ['analyst'], 'Cases', 'Cases, Comparison'],
     ['/payments', ['customer'], 'Payments', 'Payments'],
-    ['/payments', ['analyst'], 'Cases', 'Cases'],
+    ['/payments', ['analyst'], 'Cases', 'Cases, Comparison'],
     ['/cases', ['customer'], 'Payments', 'Payments'],
     [CASE, ['customer'], 'Payments', 'Payments'],
+    ['/comparison', ['analyst'], 'Comparison', 'Cases, Comparison'],
+    ['/comparison', ['customer'], 'Payments', 'Payments'],
     ['/unknown', ['customer'], 'Payments', 'Payments'],
   ])('opens %s for the roles %j as "%s"', async (address, roles, expectedHeading, expectedMenu) => {
     await open(address, roles);
@@ -74,7 +89,7 @@ describe('App', () => {
     expect(keycloak.login).not.toHaveBeenCalled();
   });
 
-  it.each(['/payments', '/cases', CASE])('leads from %s to the login', async (address) => {
+  it.each(['/payments', '/cases', CASE, '/comparison'])('leads from %s to the login', async (address) => {
     await open(address);
 
     expect(keycloak.login).toHaveBeenCalledOnce();
@@ -85,7 +100,7 @@ describe('App', () => {
   it.each([[[]], [['customer', 'analyst']]])('shows no screen for the roles %j', async (roles) => {
     await open('/', roles);
 
-    for (const address of ['/', '/payments', '/cases']) {
+    for (const address of ['/', '/payments', '/cases', '/comparison']) {
       await goTo(address);
       expect(heading()).toBe('No access');
       expect(menu()).toBe('Start');
@@ -162,6 +177,16 @@ describe('App', () => {
     page.querySelector<HTMLAnchorElement>('footer a[href="/privacy"]')?.click();
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Privacy notice'));
     expect(TestBed.inject(Title).getTitle()).toBe('Privacy notice - SafeSend');
+  });
+
+  it('has one entry of the menu marked, and a title, for the comparison', async () => {
+    await open('/', ['analyst']);
+    page.querySelector<HTMLAnchorElement>('nav a[href="/comparison"]')?.click();
+
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Comparison'));
+    expect(TestBed.inject(Title).getTitle()).toBe('Comparison - SafeSend');
+    const current = page.querySelectorAll('nav a[aria-current=page]');
+    expect([...current].map((link) => link.textContent?.trim())).toEqual(['Comparison']);
   });
 
   it('has a name for every control and marks the current page', async () => {

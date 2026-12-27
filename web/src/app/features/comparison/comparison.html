@@ -1,0 +1,175 @@
+<h1>Comparison</h1>
+<p>
+  SafeSend is replacing its old fraud rule with new ones. This page shows what both would do with the same
+  payments. "Review" means that a person decides.
+</p>
+
+<div class="bar">
+  <button matButton type="button" (click)="result.reload()">
+    {{ problem() ? 'Try again' : 'Refresh' }}
+  </button>
+  <p role="status">
+    @if (result.hasValue() && !result.isLoading()) {
+      Comparison loaded on {{ result.value().loadedAt | date: time }}. It does not update by itself.
+    }
+  </p>
+</div>
+
+@if (result.isLoading()) {
+  <app-loading label="Loading the comparison..." />
+}
+@if (problem(); as message) {
+  <app-problem-box [message]="message" />
+} @else if (result.hasValue()) {
+  @let found = result.value();
+  <section class="card" aria-labelledby="overview">
+    <h2 id="overview">Overview</h2>
+    @if (found.compared) {
+      <dl class="numbers">
+        <div>
+          <dt>Payments compared</dt>
+          <dd>{{ found.compared | number }}</dd>
+        </div>
+        <div>
+          <dt>Both agree</dt>
+          <dd>{{ found.agreed | number }}</dd>
+        </div>
+        <div>
+          <dt>They differ</dt>
+          <dd>{{ found.differ | number }}</dd>
+        </div>
+      </dl>
+    }
+    <p class="mode">
+      <strong>Mode now: {{ found.mode }}.</strong> {{ found.modeText }}
+    </p>
+    @if (found.mode === 'LEGACY') {
+      <p class="switch">
+        To compare new payments, whoever runs SafeSend sets <code>FRAUD_MODE</code> to
+        <code>SHADOW</code> and restarts it, as the README explains. The old rule still decides then.
+      </p>
+    }
+    @if (found.notCompared; as text) {
+      <p>{{ text }}</p>
+    }
+  </section>
+
+  @if (!found.total) {
+    <p class="empty">The fraud check has not decided about any payment yet.</p>
+  } @else if (!found.compared) {
+    <p class="empty">No payment has been compared yet, so there is nothing to show here.</p>
+  } @else {
+    <div class="charts">
+      <section class="card" aria-labelledby="decided">
+        <h2 id="decided">What each would decide</h2>
+        <p>Number of payments, of {{ found.compared | number }} compared.</p>
+        <!-- With roles, because Safari forgets a list without bullets. The bars repeat the numbers. -->
+        <ul class="chart" role="list">
+          @for (group of found.decided; track group.decision) {
+            <li>
+              <strong>{{ group.decision }}</strong>
+              @for (bar of group.bars; track bar.side) {
+                <div class="series">
+                  <span>{{ bar.label }}</span>
+                  <svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+                    <rect [class]="bar.side" [attr.width]="bar.width" height="1" />
+                  </svg>
+                  <span class="count">{{ bar.count | number }}</span>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="pairs">
+        <h2 id="pairs">How often they agree</h2>
+        <p>Number of payments for each pair of decisions.</p>
+        <ul class="chart" role="list">
+          @for (pair of found.pairs; track pair.label) {
+            <li>
+              {{ pair.label }}
+              <div class="pair">
+                <svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+                  <rect [attr.width]="pair.width" height="1" />
+                </svg>
+                <span class="count">{{ pair.count | number }}</span>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+
+    <h2>Where they differ</h2>
+    @if (found.rows.length) {
+      <p>
+        The newest first. The last column is what the fraud check did at that time.
+        <strong>It is not how the payment ended:</strong> an analyst decides later about a payment that was
+        held.
+      </p>
+      @if (found.hasMore) {
+        <p class="more">
+          <strong>There are more differences than shown here.</strong>
+          These are the newest {{ found.rows.length }} of {{ found.differ | number }}.
+        </p>
+      }
+      <!-- With roles, because on a phone the rows become cards and the browser then forgets the table. -->
+      <table role="table" aria-label="Payments where the rules differ">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Time</th>
+            <th role="columnheader" scope="col">Amount</th>
+            <th role="columnheader" scope="col">Old rule</th>
+            <th role="columnheader" scope="col">New rules</th>
+            <th role="columnheader" scope="col">What the check did</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <!-- The rows have no ID, because reading them is not audited. -->
+          @for (row of found.rows; track $index) {
+            <tr role="row">
+              <td role="cell">
+                <span class="label" aria-hidden="true">Time</span>
+                {{ row.decidedAt | date: time }}
+              </td>
+              <td role="cell" class="amount">
+                <span class="label" aria-hidden="true">Amount</span>
+                <strong>{{ row.amount | amount: row.currency }}</strong>
+              </td>
+              <td role="cell">
+                <span class="label" aria-hidden="true">Old rule</span>
+                {{ row.oldText }}
+              </td>
+              <td role="cell">
+                <span class="label" aria-hidden="true">New rules</span>
+                <div>
+                  {{ row.newText }}, score {{ row.newScore }}
+                  @if (row.reasons.length) {
+                    <ul>
+                      @for (reason of row.reasons; track $index) {
+                        <li>{{ reason }}</li>
+                      }
+                    </ul>
+                  }
+                </div>
+              </td>
+              <td role="cell">
+                <span class="label" aria-hidden="true">What the check did</span>
+                <div>
+                  <strong>{{ row.outcome.what }}</strong>
+                  <div class="since">{{ row.outcome.why }}</div>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="empty">
+        The old rule and the new rules agreed about {{ found.compared === 1 ? 'the' : 'all' }}
+        {{ payments(found.compared) }}.
+      </p>
+    }
+  }
+}
