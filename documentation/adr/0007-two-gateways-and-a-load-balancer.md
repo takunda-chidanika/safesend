@@ -38,6 +38,6 @@ A container reaches only those it shares a network with. So the gateways cannot 
 - Keycloak believes the forwarding headers of every container that reaches it. A container could fake its address in Keycloak's log, but not the token issuer, which is fixed.
 - NGINX has 512 connections in total, and each waiting request uses two: one to the caller and one to a gateway. So about 250 requests that wait for one hanging service fill it. Until they end, after at most 10 seconds each, NGINX takes no new ones, also not for the other services or for login.
 - There is no HTTPS, so the port must stay on `127.0.0.1`.
-- NGINX, Keycloak, PostgreSQL, Kafka, the wallet and the case service each run once. If one stops, so does its part.
+- NGINX, Keycloak, PostgreSQL, Kafka, the wallet, the case service and the fraud service each run once. If one stops, so does its part.
 
 **Rejected:** publishing both gateways, which leaves the choice and the retry to every caller. Moving to the other gateway on `502`, `503` or `504`, because a gateway that answers has already handled the request. One network for everything, where a broken gateway could send events to Kafka.
