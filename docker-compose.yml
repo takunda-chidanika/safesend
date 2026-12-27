@@ -111,10 +111,10 @@ services:
       - kafka-data:/var/lib/kafka/data
       - ./infra/kafka/create-topics.sh:/create-topics.sh:ro
     healthcheck:
-      # Healthy means that the broker answers and all three topics exist.
+      # Healthy means that the broker answers and all six topics exist.
       test: >-
         test "$$(KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
-        | grep -cxE 'transfer[.]requested|transfer[.]scored|case[.]resolved')" = 3
+        | grep -cxE 'transfer[.]requested|transfer[.]scored|case[.]resolved|(wallet|cases|fraud)[.]dead-letter')" = 6
       interval: 30s
       timeout: 10s
       retries: 3

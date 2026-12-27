@@ -51,14 +51,26 @@ CHECK
 echo "== Topics"
 topics=$(docker compose exec -T -e KAFKA_HEAP_OPTS=-Xmx128m kafka \
   /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe)
-for topic in transfer.requested transfer.scored case.resolved; do
-  line=$(grep -P "^Topic: \Q$topic\E\s.*PartitionCount: 6\s" <<< "$topics")
-  if [[ "$line" == *"retention.ms=604800000"* ]]; then
-    echo "ok   $topic has 6 partitions and keeps events for 7 days"
+while read -r topic partitions days bytes; do
+  line=$(grep -P "^Topic: \Q$topic\E\s.*PartitionCount: $partitions\s" <<< "$topics")
+  # With a comma on both sides, so that only the whole number matches.
+  settings=",${line##*Configs: },"
+  # A topic from before this setting was named here has Kafka's default, and then --describe does not show it.
+  [[ "$settings" == *",max.message.bytes="* ]] || settings+="max.message.bytes=1048588,"
+  if [[ "$settings" == *",retention.ms=$((days * 86400000)),"* && "$settings" == *",segment.ms=86400000,"* \
+    && "$settings" == *",max.message.bytes=$bytes,"* ]]; then
+    echo "ok   $topic: partitions $partitions, keeps events for $days days, each up to $bytes bytes"
   else
     echo "FAIL $topic is missing or has the wrong settings"; failed=1
   fi
-done
+done <<'TOPICS'
+transfer.requested 6 7 1048588
+transfer.scored 6 7 1048588
+case.resolved 6 7 1048588
+wallet.dead-letter 1 30 2097152
+cases.dead-letter 1 30 2097152
+fraud.dead-letter 1 30 2097152
+TOPICS
 
 echo "== Event schemas"
 docker run --rm --memory 256m -v "$PWD/contracts:/contracts:ro" -v "$PWD/infra/check_events.py:/check_events.py:ro" \
