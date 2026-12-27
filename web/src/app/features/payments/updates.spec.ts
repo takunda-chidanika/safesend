@@ -125,13 +125,79 @@ describe('Updates', () => {
     answer('COMPLETED');
   });
 
-  it('keeps asking after a payment until one update worked', () => {
+  it('keeps asking after a clear answer until one update worked', () => {
     answer();
     updates.expectChange();
     fail();
     expectNextAfter(4_000);
     answer('COMPLETED');
     expectNoMore();
+  });
+
+  describe('while it is unclear if a payment arrived', () => {
+    /** Answers every call for this long, and says when each one came, in seconds. */
+    const callsFor = (seconds: number, reply: () => void) => {
+      const calls: number[] = [];
+      for (let second = 0; second < seconds; second++) {
+        try {
+          reply();
+          calls.push(second);
+        } catch {
+          // No call in this second.
+        }
+        vi.advanceTimersByTime(1_000);
+      }
+      return calls;
+    };
+
+    it('goes on although the list does not show it yet, then slower, and ends', () => {
+      answer('COMPLETED');
+      updates.watch(true);
+      const calls = callsFor(3_600, () => answer('COMPLETED'));
+      expect(calls.slice(0, 4)).toEqual([0, 2, 4, 6]);
+      const last = calls.at(-1)!;
+      expect(last - calls.at(-2)!).toBe(10);
+      // The wallet can still accept the payment about a minute later.
+      expect(last).toBeGreaterThan(120);
+      expect(last).toBeLessThanOrEqual(180);
+      expectNoMore();
+    });
+
+    it('ends also if every update fails', () => {
+      answer();
+      updates.expectChange();
+      updates.watch(true);
+      const calls = callsFor(3_600, fail);
+      expect(calls.length).toBeGreaterThan(3);
+      expect(calls.at(-1)).toBeLessThanOrEqual(240);
+      expectNoMore();
+    });
+
+    it('stops when it is clear, and while the tab is hidden', () => {
+      answer();
+      updates.watch(true);
+      answer();
+      show(false);
+      expectNoMore();
+      updates.watch(true);
+      expectNoMore();
+      show(true);
+      answer();
+      updates.watch(false);
+      vi.advanceTimersByTime(2_000);
+      server.match('/api/transfers').forEach((call) => call.flush({ transfers: [] }));
+      server.match('/api/accounts').forEach((call) => call.flush({ accounts: [] }));
+      expectNoMore();
+    });
+  });
+
+  it('knows when the list was loaded, not when an update failed', () => {
+    answer('PENDING');
+    const loaded = updates.loadedAt();
+    expect(loaded).toEqual(new Date());
+    vi.advanceTimersByTime(2_000);
+    fail();
+    expect(updates.loadedAt()).toBe(loaded);
   });
 
   it('does not try again by itself if nothing is open', () => {

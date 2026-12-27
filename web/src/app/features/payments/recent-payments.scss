@@ -4,6 +4,13 @@
   position: relative;
 }
 
+.loaded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
 ul {
   margin: 0;
   padding: 0;

@@ -2,12 +2,16 @@
 
 <!-- Always there, because screen readers only announce a change inside it. -->
 <div role="status">
-  @if (accepted(); as sent) {
-    <p class="accepted">
-      SafeSend accepted your payment of
+  @if (arrived(); as sent) {
+    <p class="arrived">
+      {{ sent.status === 'PENDING' ? 'SafeSend accepted your' : 'Your' }} payment of
       <strong>{{ sent.request.amount | amount: sent.request.currency }}</strong> to the account
-      ending in {{ sent.request.recipientAccountNumber.slice(-4) }}. Follow it under "Recent
-      payments".
+      ending in {{ sent.request.recipientAccountNumber.slice(-4)
+      }}{{ sent.status === 'PENDING' ? '' : ' had already arrived' }}.
+      @if (sent.status !== 'PENDING') {
+        {{ words[sent.status] }}.
+      }
+      You find it under "Recent payments".
     </p>
   }
 </div>
@@ -70,7 +74,8 @@
     @switch (step()) {
       @case ('confirm') {
         <p>
-          You cannot take a payment back. If you are not sure about an earlier payment, look at
+          You cannot take a payment back. If you are not sure about the recipient, press "Back" and
+          compare all 10 digits: another account can end in the same four. If you are not sure about an earlier payment, look at
           "Recent payments" first.
         </p>
         <!-- The second click of a double click on "Continue" can land here. It confirms nothing. -->
@@ -89,7 +94,7 @@
         </p>
         <div class="buttons">
           <button matButton="filled" type="button" (click)="send()">Try again</button>
-          <button matButton type="button" (click)="askToStartOver()">Start a new payment</button>
+          <button matButton type="button" (click)="go('startOver')">Start a new payment</button>
         </div>
       }
       @case ('startOver') {

@@ -60,10 +60,13 @@ export class Wallet {
     );
   }
 
-  /** The same key with the same request never moves the money twice. */
-  send(request: TransferRequest, idempotencyKey: string): Observable<unknown> {
+  /**
+   * The same key with the same request never moves the money twice. A repeated key answers with the payment as it
+   * is now, so its status can be any.
+   */
+  send(request: TransferRequest, idempotencyKey: string): Observable<{ status?: unknown } | null> {
     return this.http
-      .post('/api/transfers', request, { headers: { 'Idempotency-Key': idempotencyKey } })
+      .post<{ status?: unknown } | null>('/api/transfers', request, { headers: { 'Idempotency-Key': idempotencyKey } })
       .pipe(timeout(TIME_LIMIT));
   }
 }

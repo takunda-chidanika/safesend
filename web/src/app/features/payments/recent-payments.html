@@ -1,4 +1,8 @@
 <h2>Recent payments</h2>
+<div class="loaded">
+  <span>Last loaded at {{ loadedAt() | date: 'mediumTime' }}</span>
+  <button matButton type="button" (click)="refresh.emit()">Refresh</button>
+</div>
 
 @if (transfers().length) {
   <ul>

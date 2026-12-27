@@ -38,11 +38,16 @@
   </section>
 
   <section>
-    <app-send-money [accounts]="data.accounts" (changed)="updates.expectChange()" />
+    <app-send-money [accounts]="data.accounts" (changed)="updates.expectChange()" (unclear)="updates.watch($event)" />
   </section>
 
   <section>
-    <app-recent-payments [transfers]="data.transfers" [hasMore]="data.hasMore" />
+    <app-recent-payments
+      [transfers]="data.transfers"
+      [hasMore]="data.hasMore"
+      [loadedAt]="updates.loadedAt()"
+      (refresh)="updates.update()"
+    />
   </section>
 } @else if (problem()) {
   <app-problem-box

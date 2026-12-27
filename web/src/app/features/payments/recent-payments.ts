@@ -1,18 +1,12 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, input, signal } from '@angular/core';
+import { Component, effect, input, output, signal } from '@angular/core';
+import { MatButton } from '@angular/material/button';
 import { AmountPipe } from '../../shared/amount-pipe';
+import { STATUS_WORDS } from './status-words';
 import { Transfer, TransferStatus } from './wallet';
 
-/** The customer never sees a score or a reason, because that would teach someone how to avoid the checks. */
-const STATUS_WORDS: Record<TransferStatus, string> = {
-  PENDING: 'Being processed',
-  IN_REVIEW: 'Being checked by a person. The money is reserved',
-  COMPLETED: 'Completed',
-  REJECTED: 'Not completed. The money is available again',
-};
-
 @Component({
-  imports: [AmountPipe, DatePipe],
+  imports: [AmountPipe, DatePipe, MatButton],
   selector: 'app-recent-payments',
   styleUrl: './recent-payments.scss',
   templateUrl: './recent-payments.html',
@@ -20,6 +14,8 @@ const STATUS_WORDS: Record<TransferStatus, string> = {
 export class RecentPayments {
   readonly transfers = input.required<readonly Transfer[]>();
   readonly hasMore = input.required<boolean>();
+  readonly loadedAt = input.required<Date | undefined>();
+  readonly refresh = output();
 
   /** What screen readers hear: only what changed in the last update that changed something. */
   protected readonly news = signal<readonly Transfer[]>([]);

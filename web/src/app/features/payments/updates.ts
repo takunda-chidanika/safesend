@@ -6,6 +6,10 @@ import { Overview, Wallet } from './wallet';
 const WHILE_PENDING = 2_000;
 const WHILE_IN_REVIEW = 10_000;
 const SLOWEST = 60_000;
+/** After an unclear result: often at first, then less, then no more, because calls keep the login alive. */
+const OFTEN_FOR = 30_000;
+/** The wallet can still accept a payment about a minute after the browser gave up. */
+const ENOUGH = 180_000;
 
 /**
  * Keeps accounts and payments up to date while a payment is open and the tab is visible. Otherwise it asks
@@ -18,18 +22,22 @@ export class Updates {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly latest = signal<Overview | undefined>(undefined);
+  private readonly loaded = signal<Date | undefined>(undefined);
   private readonly failure = signal<unknown>(undefined);
 
   private timer?: ReturnType<typeof setTimeout>;
   private running = false;
   /** Someone asked during a call. Its answer may be too old for them. */
   private again = false;
-  /** A payment may have been made that no answer has shown yet. */
+  /** A clear answer came, and one good update is enough to show what it changed. */
   private expecting = false;
+  private unclear = false;
+  private askedAt = 0;
   private failures = 0;
 
   /** The last good answer. It stays when an update fails. */
   readonly data = this.latest.asReadonly();
+  readonly loadedAt = this.loaded.asReadonly();
   /** Why the last update failed, or empty if it worked. */
   readonly problem = this.failure.asReadonly();
 
@@ -41,9 +49,18 @@ export class Updates {
     this.update();
   }
 
-  /** After sending a payment, whatever came back. Goes on until one update has worked. */
+  /** After a clear answer to a payment. Goes on until one update has worked. */
   expectChange(): void {
     this.expecting = true;
+    this.askedAt = Date.now();
+    this.update();
+  }
+
+  /** It is unclear if a payment arrived. A list without it proves nothing, so go on for a few minutes. */
+  watch(unclear: boolean): void {
+    this.unclear = unclear;
+    if (!unclear) return;
+    this.askedAt = Date.now();
     this.update();
   }
 
@@ -65,6 +82,7 @@ export class Updates {
       .subscribe({
         next: (overview) => {
           this.latest.set(overview);
+          this.loaded.set(new Date());
           this.failure.set(undefined);
           this.failures = 0;
           if (!this.again) this.expecting = false;
@@ -91,10 +109,12 @@ export class Updates {
 
   private delay(): number | undefined {
     const open = (status: string) => this.latest()?.transfers.some((item) => item.status === status);
+    const waited = Date.now() - this.askedAt;
+    const waiting = waited < ENOUGH && (this.expecting || this.unclear);
     const normal =
-      this.expecting || open('PENDING')
+      open('PENDING') || (waiting && (this.expecting || waited < OFTEN_FOR))
         ? WHILE_PENDING
-        : open('IN_REVIEW')
+        : open('IN_REVIEW') || waiting
           ? WHILE_IN_REVIEW
           : undefined;
     return normal && Math.min(normal * 2 ** this.failures, SLOWEST);
