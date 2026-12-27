@@ -28,6 +28,8 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Other libraries the web build and tests bring. None of them is under GPL, AGPL, SSPL or a source available licence | MIT, ISC, Apache 2.0, BSD 2-Clause, BSD 3-Clause, Blue Oak 1.0.0 | Yes, versions in `web/package-lock.json` |
 | Playwright, as `@playwright/test` (browser test only) | Apache 2.0 | Yes, 1.66.1 |
 | Libraries inside Playwright (browser test only) | MIT, ISC, Apache 2.0, BSD 2-Clause, BSD 3-Clause, Blue Oak 1.0.0, and CC BY 4.0 for caniuse-lite | Yes, versions in the `.LICENSE` files inside the packages |
+| Google Chrome for Testing, with Widevine. Each person who runs the browser test downloads it with `npx playwright install`. It is never in this repository or in SafeSend. Accepted by the owner on 27 December 2026 | Google's own terms, not open source as a whole. Its credits list many licences, a few parts under GPL | Partly, 161.0.8219.4. Its credits were not read completely |
+| FFmpeg, downloaded together with that browser and not used by the test | LGPL 2.1 or later | Yes, the build that Playwright 1.66.1 downloads |
 | Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
 | FastAPI, with annotated-doc, annotated-types, AnyIO, h11, Pydantic, pydantic-core and typing-inspection | MIT | Yes, 0.168.5 and the versions in `fraud-service/requirements.txt` |
 | Uvicorn, Starlette, Click, idna (fraud service) | BSD 3-Clause | Yes, 0.58.0, 1.11.2, 8.5.1 and 3.22 |
