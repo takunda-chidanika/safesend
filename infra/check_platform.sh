@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Proves that the databases are separate, the topics exist, the event schemas work, the load balancer never
 # sends a POST twice, only its port is published, and events that were set aside are sent back unchanged. If
-# Keycloak was started, also that the realm allows only the intended ways to log in. If the gateways were started,
-# also that the networks keep the parts separate. If the load balancer was started, also that it runs with the
-# current nginx.conf.
+# Keycloak was started, also that the realm allows only the intended ways to log in, shows SafeSend's login page and
+# returns only to SafeSend after logout. If the gateways were started, also that the networks keep the parts
+# separate. If the load balancer was started, also that it runs with the current nginx.conf and serves the web app.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
-# access for images and PyPI. Changes nothing, so it is safe to run twice.
+# access for images and PyPI. Logs customer1 in and out once and changes nothing else, so it is safe to run twice.
 # Takes about four minutes, most of it for the load balancer test, which waits for time limits.
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 set -uo pipefail
@@ -99,11 +99,12 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; result=1; }
 realm=/auth/realms/safesend
 
-# Arguments: method, path, form.
+# Arguments: method, path, form. Also sends the cookies in $cookies.
+cookies=''
 ask() {
   exec 3<>/dev/tcp/keycloak/8080 || return
-  printf '%s %s HTTP/1.0\r\nHost: keycloak:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' \
-    "$1" "$realm$2" "${#3}" "$3" >&3
+  printf '%s %s HTTP/1.0\r\nHost: keycloak:8080\r\n%sContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' \
+    "$1" "$realm$2" "${cookies:+Cookie: $cookies$'\r\n'}" "${#3}" "$3" >&3
   cat <&3
 }
 password_login() { ask POST /protocol/openid-connect/token "grant_type=password&client_id=$1&username=nobody&password=wrong"; }
@@ -129,23 +130,65 @@ challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
   && ok "safesend-web reaches the login page with a code challenge" || bad "safesend-web does not reach the login page"
 browser_login '' | grep -qiE '^location: http://localhost:8080/[?]error=invalid_request&error_description=[^&]*code_challenge' \
   && ok "safesend-web is refused without a code challenge" || bad "safesend-web is not refused without a code challenge"
+
+# Logs in like a browser. The challenge belongs to this verifier: both are the example of RFC 7636.
+verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+home=http%3A%2F%2Flocalhost%3A8080%2F
+hint="Import the realm file again, see infra/keycloak/README.md"
+keep_cookies() { cookies+="${cookies:+; }$(grep -ioP '^set-cookie: \K[^;]+' <<< "$1" | paste -sd ';')"; }
+page=$(browser_login "&code_challenge=$challenge&code_challenge_method=S256" | tr -d '\r')
+keep_cookies "$page"
+
+css=$(grep -oP 'href="/auth\K/resources/[^/"]+/login/safesend/css/safesend[.]css(?=")' <<< "$page")
+realm=/auth
+[ -n "$css" ] && [[ "$(ask GET "$css" '')" == *' 200 '*'--safesend-navy:'* ]] \
+  && [[ "$(ask GET "${css/safesend.css/styles.css}" '' | head -n 1)" == *' 200 '* ]] \
+  && ok "the login page loads SafeSend's colours" || bad "the login page does not load SafeSend's colours. $hint"
+realm=/auth/realms/safesend
+
+# Every byte as %XX, so that any password fits into a form.
+password=$(printf %s "$DEMO_CUSTOMER_PASSWORD" | od -An -v -tx1 | tr -d '\n' | sed 's/ /%/g')
+action=$(grep -oP 'action="http://localhost:8080/auth/realms/safesend\K[^"]+' <<< "$page" | head -n 1 | sed 's/&amp;/\&/g')
+answer=$(ask POST "$action" "username=customer1&password=$password" | tr -d '\r')
+keep_cookies "$answer"
+code=$(grep -ioP '^location: http://localhost:8080/[?](.*&)?code=\K[^&]+' <<< "$answer")
+token=$(ask POST /protocol/openid-connect/token \
+  "grant_type=authorization_code&client_id=safesend-web&redirect_uri=$home&code=$code&code_verifier=$verifier" | grep -oP '"id_token":"\K[^"]+')
+# Arguments: the address to return to. Prints the status and where the browser is sent.
+logout() {
+  ask GET "/protocol/openid-connect/logout?id_token_hint=$token&post_logout_redirect_uri=$1" '' | tr -d '\r' \
+    | sed -nE '1s/^[^ ]+ ([0-9]+).*/\1/p; s/^location: //Ip; /^$/q' | paste -sd ' '
+}
+if [ -z "$token" ]; then
+  bad "customer1 cannot log in through the login page, so logout was not checked. $hint"
+else
+  ok "customer1 logs in through the login page and gets an ID token"
+  for address in http%3A%2F%2Fevil.example%2F "${home}payments" http%3A%2F%2Flocalhost%3A8080 "$home%3Fx%3D1"; do
+    answer=$(logout "$address")
+    [ "$answer" = 400 ] && ok "logout refuses to return to $address" || bad "logout, return to $address: got '$answer', expected 400"
+  done
+  answer=$(logout "$home")
+  [ "$answer" = '302 http://localhost:8080/' ] && ok "logout returns to http://localhost:8080/" \
+    || bad "logout: got '$answer', expected 302 http://localhost:8080/. $hint"
+fi
 exit $result
 CHECK
 
   # Keycloak imports the realm file only once, so an older database can still have older settings.
-  settings() { sed -nE 's/^ *"(revokeRefreshToken|refreshTokenMaxReuse|accessTokenLifespan)" *: *([a-z0-9]+),?$/\1=\2/p' | sort; }
+  settings() { sed -nE 's/^ *"(revokeRefreshToken|refreshTokenMaxReuse|accessTokenLifespan|loginTheme)" *: *"?([a-z0-9]+)"?,?$/\1=\2/p' | sort; }
   expected=$(settings < infra/keycloak/safesend-realm.json)
   # kcadm reads the password from the environment of the container, and --no-config saves no token.
   running=$(docker compose exec -T keycloak timeout 60 bash -c '
     KC_CLI_PASSWORD=$KCRAW_BOOTSTRAP_ADMIN_PASSWORD KC_OPTS=-Xmx64m /opt/keycloak/bin/kcadm.sh get realms/safesend --no-config \
       --server http://localhost:8080/auth --realm master --user admin \
-      --fields revokeRefreshToken,refreshTokenMaxReuse,accessTokenLifespan' < /dev/null 2> /dev/null | settings)
-  if [ "$(wc -l <<< "$expected")" != 3 ]; then
-    echo "FAIL the realm file does not set all three token settings"; failed=1
+      --fields revokeRefreshToken,refreshTokenMaxReuse,accessTokenLifespan,loginTheme' < /dev/null 2> /dev/null | settings)
+  if [ "$(wc -l <<< "$expected")" != 4 ]; then
+    echo "FAIL the realm file does not set all three token settings and the login theme"; failed=1
   elif [ -z "$running" ]; then
     echo "FAIL could not read the running realm. Was KEYCLOAK_ADMIN_PASSWORD changed after the first start?"; failed=1
   elif [ "$running" = "$expected" ]; then
-    echo "ok   the running realm has the token settings of the realm file"
+    echo "ok   the running realm has the token settings and login theme of the realm file"
   else
     echo "FAIL the running realm has ${running//$'\n'/, } but the file says ${expected//$'\n'/, }"
     echo "     Import the file again with the command in infra/keycloak/README.md"; failed=1
@@ -158,6 +201,12 @@ echo "== Design"
 docker compose --profile '*' config --format json 2> /dev/null \
   | docker run --rm -i --network none --memory 64m -v "$PWD/infra/check_compose.py:/check_compose.py:ro" \
     python:3.14.11-slim python /check_compose.py || failed=1
+theme=web/src/theme/_theme.scss
+[ -f "$theme" ] || theme=documentation/templates/web/_theme.scss
+echo "     The colours of the web app are read from $theme"
+docker run --rm --network none --memory 64m -v "$PWD/infra/check_login_theme.py:/check.py:ro" -v "$PWD/$theme:/theme.scss:ro" \
+  -v "$PWD/infra/keycloak/themes/safesend:/login-theme:ro" \
+  python:3.14.11-slim python /check.py /theme.scss /login-theme || failed=1
 
 echo "== Load balancer"
 # Runs in its own Compose project next to this one, also in CI, where no gateway is started.
@@ -257,6 +306,26 @@ if [ -n "$balancer" ]; then
     echo "FAIL the load balancer may run with an older load-balancer/nginx.conf. Start it again with:"
     echo "     docker compose up -d --force-recreate --wait load-balancer"; failed=1
   fi
+  # load-balancer/test.sh uses stand-in files, so only this shows that the names of the real files fit nginx.conf.
+  docker compose exec -T load-balancer sh -s <<'CHECK' || failed=1
+cd /srv/safesend-web || exit 1
+result=0
+count=0
+for file in $(find . -type f ! -name index.html | sort); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/${file#./}")
+  count=$((count + 1))
+  [ "$code" = 200 ] || { echo "FAIL the image holds ${file#./}, but its address gives $code"; result=1; }
+done
+page=$(curl -si http://localhost:8080/)
+code=$(printf '%s\n' "$page" | sed -nE "s/^Content-Security-Policy:.*'nonce-([0-9a-f]{32})'.*/\1/p")
+if [ -z "$code" ] || ! printf '%s\n' "$page" | grep -qi "ngCspNonce=\"$code\"" || printf '%s\n' "$page" | grep -q PLACEHOLDER; then
+  echo "FAIL the start page does not hold the one-time code of its header"; result=1
+fi
+if command -v node npm > /dev/null; then echo "FAIL the image contains Node"; result=1; fi
+[ "$count" -gt 0 ] || { echo "FAIL the image holds no files of the web app"; result=1; }
+[ "$result" = 1 ] || echo "ok   the web app's start page and its $count other files are served, and the image has no Node"
+exit $result
+CHECK
 elif [ -n "$(docker compose ps -aq load-balancer)" ]; then
   echo "FAIL the load balancer exists but is not running"; failed=1
 else

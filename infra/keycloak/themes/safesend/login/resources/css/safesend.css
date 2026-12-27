@@ -1,0 +1,103 @@
+/* SafeSend's colours on Keycloak's login pages. The rules are in documentation/web-design.md.
+   Only this first block holds colours. infra/check_login_theme.py compares it with the theme of the web app. */
+:root {
+  --safesend-navy: #023448;
+  --safesend-dark-navy: #022837;
+  --safesend-mid-navy: #1b485a;
+  --safesend-light-navy: #cfe0e7;
+  --safesend-lime: #bed600;
+  --safesend-white: #ffffff;
+  --safesend-page: #eeeeee;
+  --safesend-line: #d5dadd;
+  --safesend-muted: #4a5a62;
+  --safesend-error: #b3261e;
+  --safesend-error-light: #fce8e6;
+}
+
+/* The names that Keycloak's own styles use. Form fields and messages read the ones with "dark". */
+:root {
+  --keycloak-card-top-color: var(--safesend-lime);
+  --pf-v5-global--Color--100: var(--safesend-dark-navy);
+  --pf-v5-global--Color--200: var(--safesend-muted);
+  --pf-v5-global--Color--dark-100: var(--safesend-dark-navy);
+  --pf-v5-global--Color--dark-200: var(--safesend-muted);
+  --pf-v5-global--BorderColor--100: var(--safesend-line);
+  --pf-v5-global--BorderColor--200: var(--safesend-muted);
+  --pf-v5-global--BorderColor--300: var(--safesend-muted);
+  --pf-v5-global--BorderColor--dark-100: var(--safesend-muted);
+  --pf-v5-global--primary-color--100: var(--safesend-mid-navy);
+  --pf-v5-global--primary-color--200: var(--safesend-dark-navy);
+  --pf-v5-global--primary-color--dark-100: var(--safesend-mid-navy);
+  --pf-v5-global--link--Color: var(--safesend-mid-navy);
+  --pf-v5-global--link--Color--hover: var(--safesend-dark-navy);
+  --pf-v5-global--link--Color--dark: var(--safesend-mid-navy);
+  --pf-v5-global--link--Color--dark--hover: var(--safesend-dark-navy);
+  --pf-v5-global--danger-color--100: var(--safesend-error);
+  --pf-v5-global--danger-color--200: var(--safesend-error);
+}
+
+.pf-v5-c-login__main {
+  background-color: var(--safesend-white);
+  color: var(--safesend-dark-navy);
+}
+
+.login-pf body {
+  background: var(--safesend-dark-navy);
+}
+
+#kc-page-title {
+  color: var(--safesend-navy);
+}
+
+/* The main button is lime with dark text. All others are light navy. */
+.pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: 6px;
+  --pf-v5-c-button--after--BorderRadius: 6px;
+}
+
+.pf-v5-c-button.pf-m-primary,
+.pf-v5-c-button.pf-m-primary:is(:hover, :focus, :active) {
+  background-color: var(--safesend-lime);
+  color: var(--safesend-dark-navy);
+}
+
+.pf-v5-c-button:is(.pf-m-secondary, .pf-m-tertiary, .pf-m-control),
+.pf-v5-c-button:is(.pf-m-secondary, .pf-m-tertiary, .pf-m-control):is(:hover, :focus, :active) {
+  background-color: var(--safesend-light-navy);
+  color: var(--safesend-dark-navy);
+}
+
+.pf-v5-c-button:is(.pf-m-primary, .pf-m-secondary, .pf-m-tertiary):hover {
+  text-decoration: underline;
+}
+
+/* Always visible when someone uses the keyboard. The gap keeps it apart from a button of any colour. */
+:is(a, button, input, select):focus-visible {
+  outline: 3px solid var(--safesend-mid-navy);
+  outline-offset: 2px;
+}
+
+/* Every message has an icon and a text, so the colour is never the only sign. */
+.pf-v5-c-alert.pf-m-inline {
+  background-color: var(--safesend-page);
+  border-color: var(--safesend-mid-navy);
+}
+
+.pf-v5-c-alert.pf-m-inline :is(.pf-v5-c-alert__icon, .pf-v5-c-alert__title) {
+  color: var(--safesend-dark-navy);
+}
+
+.pf-v5-c-alert.pf-m-inline.pf-m-danger {
+  background-color: var(--safesend-error-light);
+  border-color: var(--safesend-error);
+}
+
+.pf-v5-c-alert.pf-m-inline.pf-m-danger :is(.pf-v5-c-alert__icon, .pf-v5-c-alert__title),
+.pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text {
+  color: var(--safesend-error);
+}
+
+.pf-v5-c-helper-text__item.pf-m-error {
+  padding: 4px 8px;
+  background-color: var(--safesend-error-light);
+}

@@ -16,8 +16,12 @@ services:
   load-balancer:
     # So the test also runs while the real stack uses port 8080.
     ports: !reset []
+    # The image that the Dockerfile adds the web app to, with small stand-in files. So the app is not built here.
+    build: !reset null
+    image: ${TEST_NGINX_IMAGE:?is set by test.sh}
     volumes: !override
-      - ${TEST_NGINX_CONF:-./load-balancer/nginx.conf}:/etc/nginx/nginx.conf:ro
+      - ${TEST_NGINX_CONF:?is set by test.sh}:/etc/nginx/nginx.conf:ro
+      - ${TEST_WEB:?is set by test.sh}:/srv/safesend-web:ro
   gateway-1: !override
     <<: *stub
     environment: { STUB_NAME: gateway-1 }
@@ -29,14 +33,14 @@ services:
     environment: { STUB_NAME: keycloak }
   # Sends the requests. It shares the network of the load balancer, so "localhost:8080" is the real address.
   client:
-    image: nginx:1.30.9-alpine
+    image: ${TEST_NGINX_IMAGE:?is set by test.sh}
     init: true
     entrypoint: ["sleep", "infinity"]
     network_mode: service:load-balancer
     mem_limit: 64m
   # Takes the address of a removed gateway, so that the gateway comes back with another one.
   placeholder:
-    image: nginx:1.30.9-alpine
+    image: ${TEST_NGINX_IMAGE:?is set by test.sh}
     init: true
     entrypoint: ["sleep", "infinity"]
     networks: [front]
