@@ -5,7 +5,9 @@ import com.safesend.wallet.domain.AuditEntry;
 import com.safesend.wallet.domain.LedgerEntry;
 import com.safesend.wallet.domain.Transfer;
 import com.safesend.wallet.domain.TransferDecision;
+import com.safesend.wallet.domain.WrongEvent;
 import com.safesend.wallet.enums.AuditOutcome;
+import com.safesend.wallet.enums.WrongEventReason;
 import com.safesend.wallet.repository.AccountRepository;
 import com.safesend.wallet.repository.AuditLogRepository;
 import com.safesend.wallet.repository.LedgerRepository;
@@ -55,14 +57,18 @@ class SettlementServiceImpl implements SettlementService {
     private AuditOutcome applyOnce(TransferDecision decision) {
         // The locks come first. A transfer read before them could have been settled while this waited.
         Map<UUID, Account> locked = lockInIdOrder(decision.senderAccountId(), decision.recipientAccountId());
-        Transfer transfer = transfers.find(decision.transferId()).filter(decision::matches)
-                .orElseThrow(() -> new IllegalStateException("The decision matches no known transfer"));
+        Transfer transfer = transfers.find(decision.transferId())
+                .orElseThrow(() -> unknown("The decision is for an unknown transfer"));
+        if (!decision.matches(transfer)) {
+            throw new WrongEvent(WrongEventReason.DETAILS_DO_NOT_MATCH, "The decision does not match its transfer");
+        }
         AuditOutcome outcome;
         if (!processedEvents.addIfNew(decision.eventId())) {
             // The first time, this event would have ended the state it now finds, so the ID belongs to another decision.
             // Skipping this one would leave its money reserved forever.
             if (decision.canChange(transfer)) {
-                throw new IllegalStateException("The event ID was already used for another decision");
+                throw new WrongEvent(WrongEventReason.EVENT_ID_REUSED,
+                        "The event ID was already used for another decision");
             }
             outcome = AuditOutcome.REPLAYED;
         } else if (!decision.canChange(transfer)) {
@@ -81,8 +87,17 @@ class SettlementServiceImpl implements SettlementService {
         locked.put(sender, null);
         locked.put(recipient, null);
         locked.replaceAll((id, none) -> accounts.lock(id)
-                .orElseThrow(() -> new IllegalStateException("The decision names an unknown account")));
+                .orElseThrow(() -> unknown("The decision names an unknown account")));
         return locked;
+    }
+
+    /**
+     * Final, and not just early: the wallet tells the others about a transfer only after it is committed. The exception
+     * is a database restored from an older backup, which has lost its newest transfers. Trying again would not bring
+     * them back either. Their decisions are kept for 30 days, and can be run again once the transfers are repaired.
+     */
+    private static WrongEvent unknown(String message) {
+        return new WrongEvent(WrongEventReason.UNKNOWN_TRANSFER, message);
     }
 
     private AuditOutcome apply(TransferDecision decision, Transfer transfer, Map<UUID, Account> locked) {

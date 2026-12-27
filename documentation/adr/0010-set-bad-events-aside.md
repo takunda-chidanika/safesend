@@ -1,6 +1,6 @@
 # 10. Set bad events aside, but never because of an outage
 
-**Status:** accepted, 27 December 2026. Built in steps: the topics and the command to replay events exist. The wallet, the case service and fraud follow, each in its own pull request. Until then a service tries a bad event again without end, as ADRs 0004 and 0005 describe.
+**Status:** accepted, 27 December 2026. Built in steps: the topics, the command to replay events and the wallet do this. The case service and fraud follow, each in its own pull request. Until then such a service tries a bad event again without end, as ADRs 0004 and 0005 describe.
 
 **Context:** one event that a service cannot use holds up every payment behind it in its partition, about a sixth of the senders. After 7 days Kafka deletes it, and those behind it. Nothing in the audit log says that it was refused.
 

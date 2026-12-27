@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.safesend.wallet.WalletTest;
 import com.safesend.wallet.domain.FraudDecision;
 import com.safesend.wallet.domain.Money;
+import com.safesend.wallet.domain.WrongEvent;
 import com.safesend.wallet.enums.Decision;
+import com.safesend.wallet.enums.WrongEventReason;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -268,14 +270,14 @@ class SettlementServiceTest extends WalletTest {
         UUID transfer = pending(sender, recipient, "100.00");
         TestAccount other = openAccount("1000.00");
 
-        assertRefused(transfer, decision(transfer, Decision.APPROVE, "100.01"));
-        assertRefused(transfer, decision(transfer, sender, other, Decision.APPROVE, "100.00"));
-        assertRefused(transfer, decision(transfer, other, recipient, Decision.APPROVE, "100.00"));
-        assertRefused(transfer, decision(transfer, recipient, sender, Decision.APPROVE, "100.00"));
-        assertRefused(transfer, decision(transfer, sender, sender, Decision.APPROVE, "100.00"));
-        assertRefused(transfer, new FraudDecision(UUID.randomUUID(), UUID.randomUUID(), transfer, sender.id(),
-                UUID.randomUUID(), new Money(new BigDecimal("100.00")), Decision.APPROVE));
-        assertRefused(transfer, decision(UUID.randomUUID(), Decision.APPROVE, "100.00"));
+        assertWrong(transfer, decision(transfer, Decision.APPROVE, "100.01"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertWrong(transfer, decision(transfer, sender, other, Decision.APPROVE, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertWrong(transfer, decision(transfer, other, recipient, Decision.APPROVE, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertWrong(transfer, decision(transfer, recipient, sender, Decision.APPROVE, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertWrong(transfer, decision(transfer, sender, sender, Decision.APPROVE, "100.00"), WrongEventReason.DETAILS_DO_NOT_MATCH);
+        assertWrong(transfer, new FraudDecision(UUID.randomUUID(), UUID.randomUUID(), transfer, sender.id(),
+                UUID.randomUUID(), new Money(new BigDecimal("100.00")), Decision.APPROVE), WrongEventReason.UNKNOWN_TRANSFER);
+        assertWrong(transfer, decision(UUID.randomUUID(), Decision.APPROVE, "100.00"), WrongEventReason.UNKNOWN_TRANSFER);
     }
 
     /** Skipped as a repeat, the second payment would stay reserved forever without anyone noticing. */
@@ -289,7 +291,9 @@ class SettlementServiceTest extends WalletTest {
 
         assertThatThrownBy(() -> settlements.settle(new FraudDecision(used.eventId(), UUID.randomUUID(), second,
                 sender.id(), recipient.id(), used.amount(), Decision.APPROVE)))
-                .isInstanceOf(IllegalStateException.class).message().doesNotContainPattern("[0-9a-f]{8}-|[0-9][.][0-9]");
+                .isInstanceOfSatisfying(WrongEvent.class,
+                        wrong -> assertThat(wrong.reason()).isEqualTo(WrongEventReason.EVENT_ID_REUSED))
+                .message().doesNotContainPattern("[0-9a-f]{8}-|[0-9][.][0-9]");
 
         assertThat(status(second)).isEqualTo("PENDING");
         assertThat(snapshot(second)).isEqualTo(before);
@@ -297,15 +301,24 @@ class SettlementServiceTest extends WalletTest {
         assertThat(settlements(first)).containsExactly("COMPLETED");
     }
 
+    /** The event is right, and can be applied once the recipient has spent something. So it must not be set aside. */
     @Test
     void movesNothingIfTheRecipientsBalanceWouldBeTooLarge() {
         TestAccount full = openAccount("9999999999999.99");
         UUID transfer = pending(sender, full, "0.01");
 
         assertRefused(transfer, decision(transfer, sender, full, Decision.APPROVE, "0.01"));
+        assertThatThrownBy(() -> settlements.settle(decision(transfer, sender, full, Decision.APPROVE, "0.01")))
+                .isNotInstanceOf(WrongEvent.class);
 
         assertMoney(sender, "1000.00", "0.01");
         assertMoney(full, "9999999999999.99", "0.00");
+    }
+
+    private void assertWrong(UUID transfer, FraudDecision event, WrongEventReason reason) {
+        assertRefused(transfer, event);
+        assertThatThrownBy(() -> settlements.settle(event)).isInstanceOfSatisfying(WrongEvent.class,
+                wrong -> assertThat(wrong.reason()).isEqualTo(reason));
     }
 
     private void assertRefused(UUID transfer, FraudDecision event) {

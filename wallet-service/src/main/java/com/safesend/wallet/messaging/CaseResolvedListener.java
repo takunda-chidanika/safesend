@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads the events of contracts/case.resolved.v1.schema.json. Any exception makes Kafka deliver the event again. It has
- * its own threads, so that a bad event here does not hold back fraud's decisions, or the other way around.
+ * Reads the events of contracts/case.resolved.v1.schema.json. Any exception makes Kafka deliver the event again, and
+ * a WrongEvent sets it aside in the end. It has its own threads, so that a bad event here does not hold back fraud's decisions, or the other way around.
  */
 @Component
 class CaseResolvedListener {
@@ -25,13 +25,16 @@ class CaseResolvedListener {
         this.json = json;
     }
 
-    /** Takes the raw record, so that nothing can fail before this method, where an error could show the content. */
+    /**
+     * Takes the raw record, so that nothing can fail before this method, where an error could show the content. Bytes
+     * and not text, because a wrong event is copied exactly as it came.
+     */
     @KafkaListener(topics = TYPE)
-    void on(ConsumerRecord<String, String> resolved) {
+    void on(ConsumerRecord<byte[], byte[]> resolved) {
         settlements.settle(read(resolved.value()));
     }
 
-    private AnalystDecision read(String value) {
+    private AnalystDecision read(byte[] value) {
         var event = DecisionEvent.read(json, TYPE, value);
         return new AnalystDecision(event.eventId(), event.correlationId(), event.id("transferId"),
                 event.id("senderAccountId"), event.id("recipientAccountId"), event.amount(),
