@@ -39,7 +39,7 @@ request() {
     -e 'http://localhost:8080/?code=SECRET-REFERER' "$@"
 }
 status() { request -o /dev/null -w '%{http_code}' "$@"; }
-get() { status "http://localhost:8080$1?code=SECRET-QUERY"; }
+get() { status "${@:2}" "http://localhost:8080$1?code=SECRET-QUERY"; }
 post() { status -d '{"amount":"100.00"}' "http://localhost:8080$1?code=SECRET-QUERY"; }
 # Arguments: stub, what to ask. /mode/NAME also sets the count to zero.
 stub() { in_client curl -s --max-time 5 "http://$1:9000$2"; }
@@ -278,13 +278,10 @@ stub keycloak /mode/ok > /dev/null
 header() { grep -i "^$1: " <<< "$2" | cut -d ' ' -f 2-; }
 rules="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-CODE'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 seen=''
-# Each request asks for a compressed part of the page, and only if it has changed since the file was written. NGINX
-# would answer 304 to these two values if it could, and the page would keep an old code.
-unchanged=(-H "If-Modified-Since: $(LC_ALL=C date -u -r "$TEST_WEB/index.html" '+%a, %d %b %Y %H:%M:%S GMT')"
-  -H "If-None-Match: \"$(printf '%x-%x' $(stat -c '%Y %s' "$TEST_WEB/index.html"))\"")
+# Each request asks for a compressed part of the page.
 for page in / / /payments /cases "${CASE#/api}" /terms /privacy; do
-  answer=$(request -i -H 'Accept-Encoding: gzip, br' "${unchanged[@]}" \
-    -H 'Range: bytes=0-20' "http://localhost:8080$page?code=SECRET-QUERY" | tr -d '\r')
+  answer=$(request -i -H 'Accept-Encoding: gzip, br' -H 'Range: bytes=0-20' \
+    "http://localhost:8080$page?code=SECRET-QUERY" | tr -d '\r')
   policy=$(header content-security-policy "$answer")
   code=$(grep -oP "'nonce-\K[0-9a-f]{32}(?=')" <<< "$policy")
   seen+="$code"$'\n'
@@ -296,6 +293,12 @@ for page in / / /payments /cases "${CASE#/api}" /terms /privacy; do
     "$(tail -n 1 <<< "$answer")" "<!doctype html><app-root ngCspNonce=\"$code\"></app-root><style nonce=\"$code\"></style>"
 done
 same "7 loads get 7 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 7
+# These are the values that NGINX itself would compare for this file. One at a time, because it answers 304 to both
+# together only if both fit, and each needs its own line in nginx.conf. After a 304 the page would keep an old code.
+read -r seconds size < <(stat -c '%Y %s' "$TEST_WEB/index.html")
+same "a page asked for with its own If-Modified-Since is sent again" \
+  "$(get / -H "If-Modified-Since: $(LC_ALL=C date -u -d "@$seconds" '+%a, %d %b %Y %H:%M:%S GMT')")" 200
+same "a page asked for with its own If-None-Match is sent again" "$(get / -H "If-None-Match: \"$(printf '%x-%x' "$seconds" "$size")\"")" 200
 same "a page has each security header once, and nothing to ask 'has it changed' with" \
   "$(grep -ciE '^(x-content-type-options: nosniff|x-frame-options: DENY|referrer-policy: no-referrer|content-security-policy: .*|cache-control: .*)$' <<< "$answer") $(grep -ciE '^(etag|last-modified|accept-ranges):' <<< "$answer")" "5 0"
 year='public, max-age=31536000, immutable'

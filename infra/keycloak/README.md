@@ -18,7 +18,7 @@ docker compose exec keycloak bash -c 'KC_CLI_PASSWORD=$KCRAW_BOOTSTRAP_ADMIN_PAS
 
 ## The login page
 
-`themes/safesend` gives Keycloak's own login pages SafeSend's colours. It is one style file and its settings, without templates or scripts, so the pages themselves stay Keycloak's and are corrected with each new version. The colours are a copy of those in the web app's `_theme.scss`. `infra/check_platform.sh` fails if the two differ, or if the theme holds any other file.
+`themes/safesend` gives Keycloak's own login pages SafeSend's colours. It is one style file and its settings, without templates or scripts, so the pages themselves stay Keycloak's and are corrected with each new version. The colours are a copy of those in the web app's `_theme.scss`. `infra/check_platform.sh` fails if the two differ, or if the theme holds any other file. CI does not run this check for a change only in `web/` or `legal/`, so run it yourself after changing a colour of the web app.
 
 The folder is mounted read-only. After a change to the style file, reload the login page. If nothing changes, restart Keycloak.
 

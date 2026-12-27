@@ -8,7 +8,9 @@ import sys
 
 ALLOWED = {"login/theme.properties", "login/resources/css/safesend.css"}
 SETTINGS = {"parent": "keycloak.v2", "styles": "css/styles.css css/safesend.css", "darkMode": "false"}
-COLOUR = r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\("
+# All that a value may hold, besides the colours at the top. A list of what is allowed, because CSS has about 150
+# colour names and several ways to load a file. A new harmless word must be added here.
+VALUE = r"(?:var\(--safesend-[\w-]+\)|\d+(?:px)?|solid|underline|\s)+"
 
 scss = pathlib.Path(sys.argv[1]).read_text()
 folder = pathlib.Path(sys.argv[2])
@@ -43,7 +45,11 @@ names = {name for name, _ in login}
 problems += [f"--safesend-{name} is used but not set" for name in sorted(set(re.findall(r"var\(--safesend-([\w-]+)\)", css)) - names)]
 check(f"the {len(login)} colours of the login page are the colours of the web app", problems)
 
-others = re.findall(COLOUR, re.sub(r"--safesend-[\w-]+: *[^;]*;", "", css))
-outside = re.findall(r"@import|url\(", css)
-check("the login page uses no other colour and loads nothing else", [f"found {text}" for text in others + outside])
+rest = re.sub(r"--safesend-[\w-]+: *[^;]*;", "", css)
+found = [line.strip() for block in re.findall(r"\{([^{}]*)\}", rest) for line in block.split(";")
+         if line.strip() and not re.fullmatch(VALUE, line.partition(":")[2], re.I)]
+found += re.findall(r"@(?!media\b)[^\s;{]*", rest, re.I)
+if css.count("{") != css.count("}"):
+    found.append("a block that is not closed")
+check("the login page uses no other colour and loads nothing else", [f"found {text}" for text in found])
 sys.exit(failed)

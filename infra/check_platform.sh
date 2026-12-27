@@ -5,7 +5,7 @@
 # returns only to SafeSend after logout. If the gateways were started, also that the networks keep the parts
 # separate. If the load balancer was started, also that it runs with the current nginx.conf and serves the web app.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
-# access for images and PyPI. Logs customer1 in and out once and changes nothing else, so it is safe to run twice.
+# access for images and PyPI. Logs customer1 in and out twice and changes nothing else, so it is safe to run again.
 # Takes about four minutes, most of it for the load balancer test, which waits for time limits.
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 set -uo pipefail
@@ -91,8 +91,10 @@ elif [ -z "$keycloak" ]; then
 elif [ -z "$(docker compose ps -q --status running keycloak)" ]; then
   echo "FAIL Keycloak exists but is not running"; failed=1
 else
-  # Runs at the address that containers use. Needs no password: the user below does not exist, so no
-  # demo user is locked out.
+  # Runs at the address that containers use. The wrong passwords are for a user who does not exist, so they lock
+  # nobody out. The login of customer1 uses the demo password from the environment of the container. If that was
+  # changed without importing the realm again, each run is one failed login, and ten in a row lock customer1 for a
+  # minute or more.
   docker compose exec -T keycloak timeout 60 bash -s <<'CHECK' || failed=1
 result=0
 ok() { echo "ok   $1"; }
@@ -137,8 +139,12 @@ challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
 home=http%3A%2F%2Flocalhost%3A8080%2F
 hint="Import the realm file again, see infra/keycloak/README.md"
 keep_cookies() { cookies+="${cookies:+; }$(grep -ioP '^set-cookie: \K[^;]+' <<< "$1" | paste -sd ';')"; }
-page=$(browser_login "&code_challenge=$challenge&code_challenge_method=S256" | tr -d '\r')
-keep_cookies "$page"
+login_page() {
+  cookies=''
+  page=$(browser_login "&code_challenge=$challenge&code_challenge_method=S256" | tr -d '\r')
+  keep_cookies "$page"
+}
+login_page
 
 css=$(grep -oP 'href="/auth\K/resources/[^/"]+/login/safesend/css/safesend[.]css(?=")' <<< "$page")
 realm=/auth
@@ -149,29 +155,38 @@ realm=/auth/realms/safesend
 
 # Every byte as %XX, so that any password fits into a form.
 password=$(printf %s "$DEMO_CUSTOMER_PASSWORD" | od -An -v -tx1 | tr -d '\n' | sed 's/ /%/g')
-action=$(grep -oP 'action="http://localhost:8080/auth/realms/safesend\K[^"]+' <<< "$page" | head -n 1 | sed 's/&amp;/\&/g')
-answer=$(ask POST "$action" "username=customer1&password=$password" | tr -d '\r')
-keep_cookies "$answer"
-code=$(grep -ioP '^location: http://localhost:8080/[?](.*&)?code=\K[^&]+' <<< "$answer")
-token=$(ask POST /protocol/openid-connect/token \
-  "grant_type=authorization_code&client_id=safesend-web&redirect_uri=$home&code=$code&code_verifier=$verifier" | grep -oP '"id_token":"\K[^"]+')
-# Arguments: the address to return to. Prints the status and where the browser is sent.
+# Sets the ID token, or leaves it empty.
+login() {
+  local action answer code
+  login_page
+  action=$(grep -oP 'action="http://localhost:8080/auth/realms/safesend\K[^"]+' <<< "$page" | head -n 1 | sed 's/&amp;/\&/g')
+  answer=$(ask POST "$action" "username=customer1&password=$password" | tr -d '\r')
+  keep_cookies "$answer"
+  code=$(grep -ioP '^location: http://localhost:8080/[?](.*&)?code=\K[^&]+' <<< "$answer")
+  token=$(ask POST /protocol/openid-connect/token \
+    "grant_type=authorization_code&client_id=safesend-web&redirect_uri=$home&code=$code&code_verifier=$verifier" | grep -oP '"id_token":"\K[^"]+')
+}
+# Arguments: method, the address to return to. Prints the status and where the browser is sent.
 logout() {
-  ask GET "/protocol/openid-connect/logout?id_token_hint=$token&post_logout_redirect_uri=$1" '' | tr -d '\r' \
+  local path=/protocol/openid-connect/logout values="id_token_hint=$token&client_id=safesend-web&post_logout_redirect_uri=$2"
+  if [ "$1" = GET ]; then ask GET "$path?$values" ''; else ask POST "$path" "$values"; fi | tr -d '\r' \
     | sed -nE '1s/^[^ ]+ ([0-9]+).*/\1/p; s/^location: //Ip; /^$/q' | paste -sd ' '
 }
-if [ -z "$token" ]; then
-  bad "customer1 cannot log in through the login page, so logout was not checked. $hint"
-else
+# The app logs out with a POST form (keycloak-js, logoutMethod). Keycloak also accepts a link, so both are checked.
+for method in POST GET; do
+  login
+  # Stops at the first failure, because a second one would count towards the lock.
+  [ -n "$token" ] || { bad "customer1 cannot log in through the login page, so logout with $method was not checked. $hint"; break; }
   ok "customer1 logs in through the login page and gets an ID token"
   for address in http%3A%2F%2Fevil.example%2F "${home}payments" http%3A%2F%2Flocalhost%3A8080 "$home%3Fx%3D1"; do
-    answer=$(logout "$address")
-    [ "$answer" = 400 ] && ok "logout refuses to return to $address" || bad "logout, return to $address: got '$answer', expected 400"
+    answer=$(logout "$method" "$address")
+    [ "$answer" = 400 ] && ok "logout with $method refuses to return to $address" \
+      || bad "logout with $method, return to $address: got '$answer', expected 400"
   done
-  answer=$(logout "$home")
-  [ "$answer" = '302 http://localhost:8080/' ] && ok "logout returns to http://localhost:8080/" \
-    || bad "logout: got '$answer', expected 302 http://localhost:8080/. $hint"
-fi
+  answer=$(logout "$method" "$home")
+  [ "$answer" = '302 http://localhost:8080/' ] && ok "logout with $method returns to http://localhost:8080/" \
+    || bad "logout with $method: got '$answer', expected 302 http://localhost:8080/. $hint"
+done
 exit $result
 CHECK
 

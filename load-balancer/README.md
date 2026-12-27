@@ -61,4 +61,6 @@ bash load-balancer/test.sh
 
 The test does not build the app. It uses the NGINX image named in `Dockerfile` with small stand-in files, so it also works in CI. That the real files have names that `nginx.conf` serves is checked by `infra/check_platform.sh`, when the load balancer runs.
 
+No CI job builds this image, and CI does not run `infra/check_platform.sh` or this test for a change only in `web/` or `legal/`. After such a change, build the image and run `bash infra/check_platform.sh` on your own computer.
+
 The test needs only Docker and takes about three and a half minutes. It runs next to a running SafeSend, against small fake gateways in `stub.py` that count requests. At the end it adds the forbidden setting `non_idempotent` to a copy, to show that it would notice a second `POST`.
