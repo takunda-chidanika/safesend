@@ -4,7 +4,7 @@
 
 **Context:** the old rule sends 5000.00 or more to a person and approves everything else, so fraudsters split a payment into parts just under that. Five new rules look at the sender's history instead. Replacing a rule that holds customers' money is risky, so the new rules must first be watched without deciding anything.
 
-**Decision:** `FRAUD_MODE` chooses, and changing it needs only a restart. The default in the Compose file stays `LEGACY`.
+**Decision:** `FRAUD_MODE` chooses, and changing it needs only a restart. The default in the Compose file was `LEGACY` at first, and is now `SHADOW`: see the note at the end.
 
 | Mode | Who decides | What is saved |
 |---|---|---|
@@ -39,3 +39,5 @@ A payment that already has a decision keeps it, whatever the mode is now. A repe
 - Each payment reads all earlier payments of its sender. An index finds them, but a sender with a very long history costs more.
 
 **Rejected:** keeping the old limit as a sixth rule with points, because no number of points means "always at least review" without also changing other scores. Running the new rules after publishing in `SHADOW`, because the comparison could then lose payments when the service stops in between.
+
+**Note, 27 December 2026:** the default in the Compose file is now `SHADOW`. The old rule still decides, so no payment ends differently, but every payment now shows what the new rules would have done. The price is the limit above: slow new rules can delay payments. A `FRAUD_MODE` that somebody has set stays as it is, and an empty one is still refused.

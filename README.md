@@ -71,7 +71,28 @@ Then add the demo customers again with the `psql` command above. A new installat
 
 ## Choose the fraud rules
 
-To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run `docker compose up -d --build --wait` again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running.
+SafeSend starts in `SHADOW`: the old rule decides, and the new rules only watch. So no payment ends differently, and `analyst1` can see under "Comparison" where the two differ.
+
+To change which fraud rules decide, set `FRAUD_MODE` in `.env` to `LEGACY`, `SHADOW` or `LIVE`, as `.env.example` explains, and run `docker compose up -d --build --wait` again. `docker compose exec fraud printenv FRAUD_MODE` shows the mode that is running. If you had set `FRAUD_MODE` before `SHADOW` became the default, your setting stays.
+
+### See where the rules differ
+
+```bash
+bash infra/demo/rules.sh
+```
+
+This sends four cases, 11 payments, through the real system and prints what both sets of rules said. It needs `SHADOW` and runs once per fresh database.
+
+| Case | Payments | Old rule | New rules in `SHADOW` |
+|---|---|---|---|
+| Normal | 1 of 250.00 | Approves | Approve |
+| Account takeover | 1 of 3000.00 | Approves | Review |
+| Rapid drain | 6 of 2000.00 | Approves all | Review 1, 2, 3 and 6, approve 4 and 5 |
+| Splitting | 3 of 4600.00 | Approves all | Approve 1 and 2, review 3 |
+
+So they agree on 5 and differ on 6. The script first gives customer 1 four accounts, each with 20 invented earlier payments that only the fraud service knows, and customer 2 two accounts to receive money. The comparison counts those 80 as judged by the old rule only.
+
+**Why the rapid drain looks weaker than in the brief:** the brief describes `LIVE`, where the new rules review the first five payments and block the sixth. In `SHADOW` the old rule lets the first ones through. They then count as past payments and raise the sender's average, so 2000.00 soon looks normal. See the limits in `documentation/adr/0008-three-fraud-modes.md`.
 
 ## What is open
 
@@ -160,6 +181,7 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 |---|---|---|
 | `bash infra/demo/smoke.sh` | The whole route through the API, the audit logs and the service logs | 5100.00 |
 | `bash infra/demo/story.sh` | The story above in a real browser, also a lost answer, logging out, and both balances to the cent | Up to 6030.00 |
+| `bash infra/demo/rules.sh` | Where the old and the new fraud rules differ, see [above](#see-where-the-rules-differ) | Nothing from the first account |
 | `bash infra/check_platform.sh` | The platform: databases, topics, login settings and networks | Nothing |
 
 `story.sh` needs `curl`, Node 24.24.0 and, once, its test library and browser:
@@ -168,7 +190,7 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 (cd infra/demo/browser && npm ci && npx playwright install --no-shell chromium)
 ```
 
-**Customer 1 starts with 10000.00. That is enough for one run of `smoke.sh` or one of `story.sh`, but not for both.** With too little money, each says so and sends nothing. To run one again, start with a fresh database. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
+**Customer 1 starts with 10000.00. That is enough for one run of `smoke.sh` or one of `story.sh`, but not for both.** With too little money, each says so and sends nothing. `rules.sh` uses accounts of its own, so `smoke.sh` still works after it, but `story.sh` does not: it expects one account for each customer, and says so. To run one again, start with a fresh database. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
 
 ```bash
 docker compose down -v
