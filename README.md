@@ -123,7 +123,7 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 
 ## Events that were set aside
 
-An event that a service cannot use will be set aside for 30 days, so that it does not hold up the payments behind it. The services start doing this one after the other, see `documentation/adr/0010-set-bad-events-aside.md`. `bash infra/kafka/dead-letters.sh list` shows which ones, why and when, but never their content. After the cause is repaired, `bash infra/kafka/dead-letters.sh replay wallet transfer.scored/3/17` sends one back, and `--all` instead of the position sends all of that service. After a change to this command, test it with `bash infra/kafka/test-dead-letters.sh`, which takes about a minute and does not touch your running stack.
+An event that a service cannot use will be set aside for 30 days, so that it does not hold up the payments behind it. The services start doing this one after the other, see `documentation/adr/0010-set-bad-events-aside.md`. `bash infra/kafka/dead-letters.sh list` shows which ones, why and when, but never their content. After the cause is repaired, `bash infra/kafka/dead-letters.sh replay wallet transfer.scored/3/17` sends one back, and `--all` instead of the position sends all of that service. `bash infra/check_platform.sh` also tests this command. To test only that, run `bash infra/kafka/test-dead-letters.sh`, which takes about a minute and does not touch your running stack.
 
 ## Single points of failure
 

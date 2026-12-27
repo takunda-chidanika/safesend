@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Proves that the databases are separate, the topics exist, the event schemas work, the load balancer never
-# sends a POST twice, and only its port is published. If Keycloak was started, also that the realm allows only
-# the intended ways to log in. If the gateways were started, also that the networks keep the parts separate.
-# If the load balancer was started, also that it runs with the current nginx.conf.
+# sends a POST twice, only its port is published, and events that were set aside are sent back unchanged. If
+# Keycloak was started, also that the realm allows only the intended ways to log in. If the gateways were started,
+# also that the networks keep the parts separate. If the load balancer was started, also that it runs with the
+# current nginx.conf.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
-# access to PyPI for the schema check. Changes nothing, so it is safe to run twice.
+# access for images and PyPI. Changes nothing, so it is safe to run twice.
 # Takes about four minutes, most of it for the load balancer test, which waits for time limits.
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 set -uo pipefail
@@ -161,6 +162,10 @@ docker compose --profile '*' config --format json 2> /dev/null \
 echo "== Load balancer"
 # Runs in its own Compose project next to this one, also in CI, where no gateway is started.
 env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash load-balancer/test.sh || failed=1
+
+echo "== Events that were set aside"
+# Also in its own Compose project. Builds the image of the fraud service if it is not in Docker's cache.
+env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash infra/kafka/test-dead-letters.sh || failed=1
 
 echo "== Networks"
 network_skipped=''

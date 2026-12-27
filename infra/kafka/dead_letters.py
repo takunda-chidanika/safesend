@@ -5,25 +5,30 @@ Keys and values stay bytes from Kafka to Kafka: nothing decodes, prints or logs 
 import asyncio
 import gc
 import hashlib
+import logging
 import os
 import re
 import sys
+import time
 from collections import Counter
 from dataclasses import dataclass
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, ConsumerRecord, TopicPartition
 from aiokafka.errors import KafkaError
 
-SERVICES = ("wallet", "cases", "fraud")
-TOPICS = ("transfer.requested", "transfer.scored", "case.resolved")
-PREFIX = "safesend-"
+# The topics that each service reads. It can have set aside nothing else.
+SERVICES = {
+    "wallet": ("transfer.scored", "case.resolved"),
+    "cases": ("transfer.scored",),
+    "fraud": ("transfer.requested",),
+}
 # What each header may contain. Anything else is neither used nor printed.
 HEADERS = {
-    "original-topic": "|".join(map(re.escape, TOPICS)),
-    "original-partition": "[0-9]{1,10}",
-    "original-offset": "[0-9]{1,19}",
-    "reason": "[A-Z_]{1,50}",
-    "set-aside-at": r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z",
+    "safesend-original-topic": r"[a-z]+\.[a-z]+",  # And one of the topics above.
+    "safesend-original-partition": "0|[1-9][0-9]{0,9}",
+    "safesend-original-offset": "0|[1-9][0-9]{0,18}",
+    "safesend-reason": "UNREADABLE_EVENT|UNKNOWN_TRANSFER|DETAILS_DO_NOT_MATCH|EVENT_ID_REUSED",
+    "safesend-set-aside-at": r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z",
 }
 BROKER = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
 SECONDS = 30
@@ -37,36 +42,30 @@ USAGE = """Usage: dead-letters.sh list [wallet|cases|fraud]
 @dataclass
 class Letter:
     offset: int  # In the topic of the service that set it aside.
-    details: dict[str, str] | None  # None if a safesend header is missing, repeated or not as agreed.
-    content: bytes  # A hash of the topic, the key, the value and the event's own headers, to recognise the same event.
+    details: dict[str, str] | None  # None if the headers are not exactly as agreed.
+    content: bytes  # A hash of the topic, the key and the value, to recognise the same event.
 
     @property
     def topic(self) -> str:
-        return self.details["original-topic"]
+        return self.details["safesend-original-topic"]
 
     @property
     def position(self) -> str:
-        return "/".join(self.details[name] for name in ("original-topic", "original-partition", "original-offset"))
+        return "/".join(self.details[f"safesend-original-{name}"] for name in ("topic", "partition", "offset"))
 
 
-def read_details(headers: tuple) -> dict[str, str] | None:
-    details = {}
-    for name, pattern in HEADERS.items():
-        found = [value for header, value in headers if header == PREFIX + name]
-        text = found[0].decode("ascii", "replace") if len(found) == 1 and found[0] is not None else ""
-        if not re.fullmatch(pattern, text):
-            return None
-        details[name] = text
-    return details
+def read_details(service: str, headers: tuple) -> dict[str, str] | None:
+    details = {name: (value or b"").decode("ascii", "replace") for name, value in headers}
+    if len(headers) != len(HEADERS) or details.keys() != HEADERS.keys():
+        return None
+    if not all(re.fullmatch(pattern, details[name]) for name, pattern in HEADERS.items()):
+        return None
+    return details if details["safesend-original-topic"] in SERVICES[service] else None
 
 
-def own_headers(record: ConsumerRecord) -> list:
-    return [header for header in record.headers if not header[0].startswith(PREFIX)]
-
-
-def read_letter(record: ConsumerRecord) -> Letter:
-    details = read_details(record.headers)
-    content = repr((details and details["original-topic"], record.key, record.value, own_headers(record)))
+def read_letter(service: str, record: ConsumerRecord) -> Letter:
+    details = read_details(service, record.headers)
+    content = repr((details and details["safesend-original-topic"], record.key, record.value))
     return Letter(record.offset, details, hashlib.sha256(content.encode()).digest())
 
 
@@ -75,24 +74,51 @@ def open_consumer() -> AIOKafkaConsumer:
     return AIOKafkaConsumer(bootstrap_servers=BROKER, enable_auto_commit=False, auto_offset_reset="earliest")
 
 
-async def read(consumer: AIOKafkaConsumer, partition: TopicPartition) -> list[Letter]:
+async def read(consumer: AIOKafkaConsumer, service: str) -> list[Letter]:
     """Everything that is there at this moment, without keys and values: they can be large, and memory is small."""
-    letters = []
+    partition = dead_letters_of(service)
     async with asyncio.timeout(SECONDS):
         if partition.topic not in await consumer.topics():
             sys.exit(f"The topic {partition.topic} does not exist yet. Start Kafka again to create it.")
-        start = (await consumer.beginning_offsets([partition]))[partition]
+        position = (await consumer.beginning_offsets([partition]))[partition]
         end = (await consumer.end_offsets([partition]))[partition]
     # Together and without waiting in between. Otherwise the library may first go to the end by itself, and the list
     # would look empty.
     consumer.assign([partition])
-    consumer.seek(partition, start)
-    while True:
+    consumer.seek(partition, position)
+    letters = []
+    last_progress = time.monotonic()
+    while position < end:
         async with asyncio.timeout(SECONDS):
-            if await consumer.position(partition) >= end:
-                return letters
-            records = await consumer.getmany(partition, timeout_ms=1000)
-        letters += [read_letter(record) for record in records.get(partition, []) if record.offset < end]
+            try:
+                # One at a time, so that the position is known if the library cannot read a record.
+                records = await consumer.getmany(partition, timeout_ms=1000, max_records=1)
+            except UnicodeDecodeError:
+                # The name of a header is not text. Without this step, one such record would hide all the others.
+                letters.append(Letter(position, None, b""))
+                consumer.seek(partition, position + 1)
+                records = {}
+            before, position = position, await consumer.position(partition)
+        letters += [read_letter(service, record) for record in records.get(partition, []) if record.offset < end]
+        # getmany() also returns nothing, and no error, while Kafka is gone.
+        if position != before:
+            last_progress = time.monotonic()
+        elif time.monotonic() - last_progress > SECONDS:
+            raise TimeoutError
+    return letters
+
+
+def dead_letters_of(service: str) -> TopicPartition:
+    return TopicPartition(f"{service}.dead-letter", 0)
+
+
+def disputed(letters: list[Letter]) -> set[str]:
+    """Positions with more than one content. Kafka stores one event at each, so all but one of them must be false."""
+    contents = {}
+    for letter in letters:
+        if letter.details:
+            contents.setdefault(letter.position, set()).add(letter.content)
+    return {position for position, found in contents.items() if len(found) > 1}
 
 
 def different(letters: list[Letter]) -> list[Letter]:
@@ -108,50 +134,55 @@ def counts(names) -> str:
 
 
 async def show(service: str) -> None:
-    partition = TopicPartition(f"{service}.dead-letter", 0)
     async with open_consumer() as consumer:
-        letters = await read(consumer, partition)
+        letters = await read(consumer, service)
     usable = [letter for letter in letters if letter.details]
+    refused = disputed(letters)
     print(f"== {service}: {len(letters)} set aside, {len(different(usable))} different")
     seen = set()
     for letter in letters:
         if not letter.details:
-            print(f"{partition.topic}/0/{letter.offset}  UNUSABLE HEADERS, cannot be replayed")
+            print(f"{service}.dead-letter/0/{letter.offset}  UNUSABLE HEADERS, cannot be replayed")
             continue
-        repeat = "  (same event as one above)" if letter.content in seen else ""
+        note = "  (same event as one above)" if letter.content in seen else ""
+        if letter.position in refused:
+            note = "  DIFFERENT CONTENT AT THIS POSITION, cannot be replayed"
         seen.add(letter.content)
-        print(f"{letter.position}  {letter.details['reason']}  {letter.details['set-aside-at']}{repeat}")
+        print(f"{letter.position}  {letter.details['safesend-reason']}  {letter.details['safesend-set-aside-at']}{note}")
     if usable:
-        print(f"Reasons: {counts(letter.details['reason'] for letter in usable)}")
+        print(f"Reasons: {counts(letter.details['safesend-reason'] for letter in usable)}")
 
 
-async def send(consumer: AIOKafkaConsumer, producer: AIOKafkaProducer, partition: TopicPartition, letter: Letter) -> str:
+async def send(consumer: AIOKafkaConsumer, producer: AIOKafkaProducer, service: str, letter: Letter) -> str:
+    partition = dead_letters_of(service)
     async with asyncio.timeout(SECONDS):
         consumer.seek(partition, letter.offset)
         record = await consumer.getone(partition)
-        if read_letter(record) != letter:
+        if read_letter(service, record) != letter:
             raise LookupError  # Kafka has deleted it since it was listed.
-        headers = own_headers(record)
         if record.key is None and record.value is None:
             # The library's send() refuses this, but a batch takes it. Without a key any partition is right.
             batch = producer.create_batch()
-            batch.append(key=None, value=None, timestamp=None, headers=headers)
+            batch.append(key=None, value=None, timestamp=None)
             sent = await (await producer.send_batch(batch, letter.topic, partition=0))
         else:
             # Chooses the partition from the key in the same way as the Java services.
-            sent = await producer.send_and_wait(letter.topic, record.value, record.key, headers=headers)
+            sent = await producer.send_and_wait(letter.topic, record.value, record.key)
     return f"{sent.topic}/{sent.partition}/{sent.offset}"
 
 
 async def replay(service: str, wanted: str) -> int:
-    partition = TopicPartition(f"{service}.dead-letter", 0)
     async with open_consumer() as consumer:
-        letters = await read(consumer, partition)
-        usable = [letter for letter in letters if letter.details]
+        letters = await read(consumer, service)
+        refused = disputed(letters)
+        if wanted in refused:
+            print(f"Refused: there are events with different content at {wanted}, so at least one is false.")
+            return 1
+        usable = [letter for letter in letters if letter.details and letter.position not in refused]
         chosen = different([letter for letter in usable if wanted in ("--all", letter.position)])
         unusable = len(letters) - len(usable) if wanted == "--all" else 0
         if unusable:
-            print(f"Cannot be replayed, because of unusable headers: {unusable}. 'list' shows them.")
+            print(f"Cannot be replayed: {unusable}. 'list' shows them and why.")
         if not chosen:
             where = "" if wanted == "--all" else f" at {wanted}"
             print(f"Nothing to send: {service} has set aside no usable event{where}.")
@@ -164,27 +195,34 @@ async def replay(service: str, wanted: str) -> int:
                 print("Nothing was sent.")
                 return 1
 
-        failed = 0
+        sent = unconfirmed = 0
         # One at a time and in order, so that the events of one sender stay in order.
         async with AIOKafkaProducer(bootstrap_servers=BROKER, acks="all", max_request_size=MAX_BYTES) as producer:
-            for number, letter in enumerate(chosen):
-                if number % 20 == 0:
+            for letter in chosen:
+                if sent % 20 == 0:
                     # The library keeps events it has handled until Python looks for such leftovers. Python goes by
                     # their number and not their size, so about 100 large ones would fill the memory first.
                     gc.collect()
                 try:
-                    sent = await send(consumer, producer, partition, letter)
-                    print(f"sent {letter.position} again, as {sent}", flush=True)
+                    new_position = await send(consumer, producer, service, letter)
+                    sent += 1
+                    print(f"sent {letter.position} again, as {new_position}", flush=True)
                 except (KafkaError, TimeoutError, LookupError) as error:
-                    failed += 1
-                    # Only the kind of error, because its text could repeat content.
-                    print(f"FAIL {letter.position}: {type(error).__name__}. It was not sent.", flush=True)
-    print(f"{len(chosen) - failed} sent, {failed} failed.")
-    return 1 if failed or unusable else 0
+                    unconfirmed += 1
+                    # Only the kind of error, because its text could repeat content. After a time limit the library
+                    # may still send the event, also while it closes.
+                    print(f"FAIL {letter.position}: {type(error).__name__}. Not confirmed. It may have been sent; "
+                          "sending it again is safe.", flush=True)
+                    if isinstance(error, TimeoutError):
+                        print("Stopped, because Kafka does not answer.", flush=True)
+                        break
+    untried = len(chosen) - sent - unconfirmed
+    print(f"{sent} sent, {unconfirmed} not confirmed{f', {untried} not tried' if untried else ''}.")
+    return 1 if unconfirmed or unusable else 0
 
 
 async def main(arguments: list[str]) -> int:
-    position = rf"({HEADERS['original-topic']})/[0-9]{{1,10}}/[0-9]{{1,19}}"
+    position = "/".join(f"({HEADERS[f'safesend-original-{name}']})" for name in ("topic", "partition", "offset"))
     match arguments:
         case ["list"]:
             for service in SERVICES:
@@ -199,7 +237,12 @@ async def main(arguments: list[str]) -> int:
     return 0
 
 
+# While Kafka is gone the library logs several lines a second, which would hide the one message that matters.
+logging.disable()
 try:
     sys.exit(asyncio.run(main(sys.argv[1:])))
+except asyncio.CancelledError:
+    # The library raises this when it is closed while it waits to connect again.
+    sys.exit("Stopped, because Kafka did not answer. Is it running and healthy?")
 except (KafkaError, TimeoutError) as problem:
-    sys.exit(f"Kafka did not answer as expected: {type(problem).__name__}")
+    sys.exit(f"Stopped, because Kafka did not answer as expected: {type(problem).__name__}. Is it running and healthy?")

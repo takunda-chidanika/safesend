@@ -42,7 +42,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 
 ## Events that were set aside
 
-An event that a service cannot use goes to that service's own topic: `wallet.dead-letter`, `cases.dead-letter` or `fraud.dead-letter`. Each has 1 partition, keeps events for 30 days and takes up to 2 MB, because the headers make a copy larger than its original. The producer for the copy must allow 2 MB as well. A service writes only to its own. ADR 0010 says when and why, and which services already do it.
+**No service does this yet.** The wallet, the case service and fraud each start in their own pull request. Then an event that a service cannot use goes to that service's own topic: `wallet.dead-letter`, `cases.dead-letter` or `fraud.dead-letter`. Each has 1 partition, keeps events for 30 days and takes up to 2 MB, because the headers make a copy larger than its original. The producer for the copy must allow 2 MB as well. A service writes only to its own. ADR 0010 says when and why.
 
 **Key and value are the original bytes**, unchanged. A missing key or value stays missing. Headers that the original carried are not copied, because our events have none. The copy has exactly these headers, all required and all UTF-8 text:
 
@@ -62,7 +62,7 @@ An event that a service cannot use goes to that service's own topic: `wallet.dea
 | `EVENT_ID_REUSED` | The `eventId` was already used for another payment |
 
 - **Never in a header:** an error text, a class name or a stack trace, because those can repeat content.
-- **The position** of an event is `<topic>/<partition>/<offset>`, such as `transfer.scored/3/17`. The audit log and `infra/kafka/dead-letters.sh` use it as its name.
+- **The position** of an event is `<topic>/<partition>/<offset>`, such as `transfer.scored/3/17`. `infra/kafka/dead-letters.sh` uses it as the event's name, and so will the audit log of each service.
 - **The same event can be there twice.** A replayed event comes back to its original topic with the same `eventId`, without these headers and at a new position.
 
 ## Changing an event
