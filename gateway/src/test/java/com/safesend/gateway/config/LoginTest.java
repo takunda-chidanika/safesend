@@ -182,8 +182,10 @@ class LoginTest extends GatewayTest {
             assertThat(answer.status()).isEqualTo(403);
             assertThat(answer.body()).isEqualTo("{\"detail\":\"from the wallet\"}");
         }
+        assertThat(WALLET.received()).hasSize(5);
+        assertThat(CASE_SERVICE.received()).hasSize(3);
         for (FakeWallet service : List.of(WALLET, CASE_SERVICE)) {
-            assertThat(service.received()).hasSize(3)
+            assertThat(service.received())
                     .allSatisfy(call -> assertThat(call.all("Authorization")).containsExactly("Bearer " + other));
         }
     }
@@ -210,6 +212,7 @@ class LoginTest extends GatewayTest {
     private static List<String> everyCall(String header) {
         return List.of(post("/api/transfers", PAYMENT, header, "Content-Type: application/json", "Idempotency-Key: key"),
                 request("GET " + TRANSFER, header), request("GET " + ACCOUNT, header),
+                request("GET " + TRANSFERS, header), request("GET " + ACCOUNTS, header),
                 request("GET " + CASES + "?status=OPEN", header), request("GET " + CASE, header),
                 post(CASE + "/resolve", DECISION, header, "Content-Type: application/json"));
     }
