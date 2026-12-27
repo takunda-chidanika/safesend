@@ -28,6 +28,9 @@ public final class ServiceRequest extends HttpServletRequestWrapper {
             "API-Version", HttpHeaders.CONTENT_TYPE, HttpHeaders.ACCEPT);
     private static final List<String> CASE_HEADERS = List.of(HttpHeaders.AUTHORIZATION, "API-Version",
             HttpHeaders.CONTENT_TYPE, HttpHeaders.ACCEPT);
+    /** No Content-Type, because no body goes along. */
+    private static final List<String> COMPARISON_HEADERS = List.of(HttpHeaders.AUTHORIZATION, "API-Version",
+            HttpHeaders.ACCEPT);
     private static final String STATUS = "status";
     /** The only status that the case service can list. */
     private static final String OPEN = "OPEN";
@@ -56,6 +59,13 @@ public final class ServiceRequest extends HttpServletRequestWrapper {
 
     public static ServerRequest forTheListOfCases(ServerRequest request) {
         return copy(request, CASE_HEADERS, knownStatus(request.servletRequest().getQueryString()));
+    }
+
+    /** The comparison takes no body. One that is sent anyway is left out, and not even read here. */
+    public static ServerRequest forTheComparison(ServerRequest request) {
+        return ServerRequest.create(
+                new ServiceRequest(request.servletRequest(), COMPARISON_HEADERS, Map.of(), new byte[0]),
+                request.messageConverters());
     }
 
     /** Reads the whole body first, so a service never gets half a request from a caller who breaks off. */

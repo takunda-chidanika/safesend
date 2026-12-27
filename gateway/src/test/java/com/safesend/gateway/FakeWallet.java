@@ -16,7 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** A wallet on a raw socket, which also plays the case service. It records every byte that arrives, and can break a connection at any moment. */
+/** A wallet on a raw socket, which also plays the case service and the fraud service. It records every byte that arrives, and can break a connection at any moment. */
 public final class FakeWallet implements AutoCloseable {
 
     public static final String ACCEPTED = answer("202 Accepted", "{\"status\":\"PENDING\"}");

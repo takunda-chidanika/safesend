@@ -13,7 +13,7 @@ NETWORKS = {
     "wallet": {"services", "data"},
     "cases": {"services", "data"},
     "keycloak": {"front", "data"},
-    "fraud": {"data"},
+    "fraud": {"services", "data"},
     "postgres": {"data"},
     "kafka": {"data"},
 }
