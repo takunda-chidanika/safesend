@@ -50,7 +50,7 @@ class CaseResolutionServiceImpl implements CaseResolutionService {
     /** Not @Transactional: a refusal is recorded after the rollback, so that its audit entry survives. */
     @Override
     public CaseResponse resolve(UUID analystId, UUID id, ResolveRequest request) {
-        var note = new CaseNote(request.note());
+        CaseNote note = CaseNote.write(request.note());
         try {
             Result result = transaction.execute(status -> resolveOnce(analystId, id, request.resolution(), note));
             // Only now is it committed. Logged earlier, a failed commit would leave a line for no decision.

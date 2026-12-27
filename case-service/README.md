@@ -29,7 +29,7 @@ Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-d
 
 ## Deciding
 
-- **`APPROVE` or `REJECT`, with a note of 1 to 500 characters.** Spaces around the note are removed. Numbers instead of text, and unknown fields, get `400`.
+- **`APPROVE` or `REJECT`, with a note of 1 to 500 characters, at least one of them visible.** Spaces around the note are removed. Numbers instead of text, and unknown fields, get `400`.
 - **A decision is final**, because the money may already have moved. The database refuses a change as well.
 - **Two analysts at once:** the case is locked, so the first one decides. The second waits and then gets `409` with the code `ALREADY_RESOLVED`.
 - **After a `500`, a `503` or a timeout, send the same request again.** The same analyst with the same decision and note gets the same answer, and nothing happens twice. Another note or decision gets `409`.
@@ -40,12 +40,14 @@ Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-d
 | Refused | Example |
 |---|---|
 | 10 digits in a row, also next to letters | `1000000002` |
-| Neighbouring groups that add up to 10 digits, with spaces or hyphens between them | `1000 000 002`, `1000-000-002` |
+| Neighbouring groups that add up to 10 digits, with any number of spaces or hyphens between them | `1000 000 002`, `1000-000-002` |
 
 - People often write long numbers in groups, so checking only for 10 digits in a row would miss them. A phone number such as `082 555 1234` is refused too, which is right, because it is personal data. Some harmless numbers next to each other are also refused, and the analyst can then write them apart, for example with a comma.
 - A date such as `2026-12-27 14:30` is allowed. Numbers with 9 or 11 digits are too.
 - This stops mistakes. It does not stop someone who hides a number, for example with dots or words.
 - **A note is only in the table `case_notes`** and in the answer for that one case. It is never in the list, a log, an event or the audit log. A refused note is not repeated either.
+- **A note cannot be deleted without its case**, because a decision without its reason proves nothing.
+- The rules apply only when a note is written. A stored note is always shown as it is.
 
 ## Telling the wallet
 

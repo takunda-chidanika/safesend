@@ -6,9 +6,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Why an analyst decided, in their own words and without the spaces around it. An account number has 10 digits, so a
- * note with 10 digits in a row is refused. So are neighbouring groups of digits that add up to 10, such as
- * 1000 000 002. This stops mistakes, not someone who wants to hide a number.
+ * Why an analyst decided, in their own words. A new note comes only from {@link #write}, which applies the rules. The
+ * constructor takes a stored note as it is, so that a stricter rule never makes an old case unreadable.
  */
 public record CaseNote(String text) {
 
@@ -20,20 +19,32 @@ public record CaseNote(String text) {
     private static final Pattern DATE = Pattern.compile(
             "(?<!\\p{Nd})(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(?!\\p{Nd})");
     private static final Pattern DIGITS = Pattern.compile("\\p{Nd}+");
-    /** Spaces, hyphens and invisible characters between two groups of one number. */
-    private static final Pattern SEPARATOR = Pattern.compile("[\\s\\p{Z}\\p{Pd}\\p{Cf}\\u2212]{1,3}");
+    /** Spaces, hyphens and invisible characters between two groups of one number, however many. */
+    private static final Pattern SEPARATOR = Pattern.compile("[\\s\\p{Z}\\p{Pd}\\p{Cf}\\u2212]+");
+    /** A letter, digit, punctuation mark or symbol, except the few that show nothing. */
+    private static final Pattern VISIBLE = Pattern.compile(
+            "[\\p{L}\\p{N}\\p{P}\\p{S}&&[^\\u115F\\u1160\\u2800\\u3164\\uFFA0]]");
 
-    public CaseNote {
-        text = trimmed(text);
+    /**
+     * Removes the spaces around the input and checks it. An account number has 10 digits, so 10 digits in a row are
+     * refused. So are neighbouring groups of digits that add up to 10, such as 1000 000 002. This stops mistakes, not
+     * someone who wants to hide a number.
+     */
+    public static CaseNote write(String input) {
+        String text = trimmed(input);
         if (text.isEmpty() || text.codePointCount(0, text.length()) > MAX_CHARACTERS) {
             throw new InvalidNote("must have 1 to 500 characters");
         }
         if (NOT_TEXT.matcher(text).find()) {
             throw new InvalidNote("must be plain text without control characters");
         }
+        if (!VISIBLE.matcher(text).find()) {
+            throw new InvalidNote("must have at least one visible character");
+        }
         if (mayHoldAnAccountNumber(text)) {
             throw new InvalidNote("must not hold a number with 10 digits, because it could be an account number");
         }
+        return new CaseNote(text);
     }
 
     /** Also removes spaces that String.strip() keeps, such as the one that does not break a line. */
