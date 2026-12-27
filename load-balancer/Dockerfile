@@ -4,7 +4,8 @@ FROM node:24.24.0-alpine3.24 AS build
 ENV NG_CLI_ANALYTICS=false
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+# npm waits 5 minutes for a connection that has stalled. This gives up sooner and tries again.
+RUN --mount=type=cache,target=/root/.npm npm ci --fetch-timeout=30000 --fetch-retries=5
 COPY legal ../legal
 COPY web ./
 RUN npm run build
