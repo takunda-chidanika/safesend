@@ -1,0 +1,45 @@
+# The database, Kafka and Keycloak addresses come from the environment.
+spring:
+  application:
+    name: case-service
+  datasource:
+    hikari:
+      data-source-properties:
+        # Otherwise a failed insert puts the whole row in the log, with its account IDs and amount.
+        logServerErrorDetail: false
+  mvc:
+    apiversion:
+      use:
+        header: API-Version
+      # For callers that send no version. Never raise it, because that would change the API under them.
+      default: 1
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    consumer:
+      # Its own group, so that this service and the wallet both get every decision.
+      group-id: case-service
+      # A new group starts at the oldest event. Kafka's default is the newest, which would miss payments already held.
+      auto-offset-reset: earliest
+      # Spring commits an offset only after the listener has finished.
+      enable-auto-commit: false
+      properties:
+        # Milliseconds, about a year. The name of a stopped Kafka may not resolve. By default that error would stop
+        # the service from starting. With this, the consumer keeps looking the name up in the background.
+        bootstrap.resolve.timeout.ms: 31536000000
+        # Also how often it looks. The default of 100 would fill the log with warnings.
+        retry.backoff.ms: 1000
+    listener:
+      # One thread per partition of the topic, so an event that keeps failing holds back only its own partition.
+      concurrency: 6
+
+springdoc:
+  default-produces-media-type: application/json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
