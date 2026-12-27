@@ -1,6 +1,6 @@
 # Gateway
 
-The front door to the wallet and the case service. It checks the token, passes three calls on to each of them and closes everything else. Two of them run behind the load balancer. It has no database and no business rules.
+The front door to the wallet and the case service. It checks the token, passes five calls on to the wallet and three to the case service, and closes everything else. Two of them run behind the load balancer. It has no database and no business rules.
 
 > **Publish no port for this service.** There is no HTTPS, and health is open to anyone who can reach it. Only the load balancer has a port.
 
@@ -9,7 +9,9 @@ The front door to the wallet and the case service. It checks the token, passes t
 | Call | Token | Goes to |
 |---|---|---|
 | `POST /api/transfers` | needed | wallet |
+| `GET /api/transfers` | needed | wallet |
 | `GET /api/transfers/{id}` | needed | wallet |
+| `GET /api/accounts` | needed | wallet |
 | `GET /api/accounts/{id}` | needed | wallet |
 | `GET /api/cases?status=OPEN` | needed | case service |
 | `GET /api/cases/{id}` | needed | case service |

@@ -69,6 +69,23 @@ class ServiceRequestTest extends GatewayTest {
         assertThat(received.text()).isEqualTo(PAYMENT);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {ACCOUNTS, TRANSFERS})
+    void theListsOfACustomerArriveWithoutAQueryOrAnythingElseFromTheCaller(String list) {
+        send(request("GET " + list + "?userId=1&limit=1000&status=OPEN&x=%20", login(token), "Accept: application/json",
+                "API-Version: 1", "X-Forwarded-For: 1.2.3.4", "X-User-Id: admin", "Cookie: session=1"));
+
+        Received received = onlyRequest();
+        assertThat(received.requestLine()).isEqualTo("GET " + list + " HTTP/1.1");
+        assertThat(received.headers()).extracting(header -> header.split(":")[0].toLowerCase())
+                .contains("host", "user-agent", "authorization", "accept", "api-version")
+                .isSubsetOf("host", "user-agent", "authorization", "accept", "api-version", "content-length");
+        assertThat(received.all("Authorization")).containsExactly("Bearer " + token);
+        assertThat(received.all("Accept")).containsExactly("application/json");
+        assertThat(received.all("API-Version")).containsExactly("1");
+        assertThat(received.text()).isEmpty();
+    }
+
     /** The case service has no use for the key, and nothing from the caller goes further than needed. */
     @Test
     void theCaseServiceGetsTheSameWithoutTheIdempotencyKey() {

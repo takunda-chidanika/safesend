@@ -13,15 +13,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 class GatewayRoutesTest extends GatewayTest {
 
     @Test
-    void passesOnTheThreeOpenCallsAndNamesTheGateway() {
+    void passesOnTheFiveCallsForCustomersToTheWalletAndNamesTheGateway() {
         for (String request : List.of(payment(), request("GET " + TRANSFER, login(token)),
-                request("GET " + ACCOUNT, login(token)))) {
+                request("GET " + ACCOUNT, login(token)), request("GET " + TRANSFERS, login(token)),
+                request("GET " + ACCOUNTS, login(token)))) {
             Answer answer = send(request);
             assertThat(answer.status()).isEqualTo(202);
             assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
         }
         assertThat(WALLET.received()).extracting(Received::requestLine).containsExactly(
-                "POST /api/transfers HTTP/1.1", "GET " + TRANSFER + " HTTP/1.1", "GET " + ACCOUNT + " HTTP/1.1");
+                "POST /api/transfers HTTP/1.1", "GET " + TRANSFER + " HTTP/1.1", "GET " + ACCOUNT + " HTTP/1.1",
+                "GET /api/transfers HTTP/1.1", "GET /api/accounts HTTP/1.1");
+        assertThat(CASE_SERVICE.arrived()).isZero();
     }
 
     @Test
@@ -39,8 +42,11 @@ class GatewayRoutesTest extends GatewayTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "GET /", "GET /api", "GET /api/", "GET /api/unknown", "GET /api/accounts", "GET /api/accounts/",
-            "GET /api/transfers", "POST /api/transfers/", "GET /api/accounts/1/", "GET /api/accounts/1/history",
+            "GET /", "GET /api", "GET /api/", "GET /api/unknown", "GET /api/accounts/",
+            "HEAD /api/accounts", "POST /api/accounts", "PUT /api/accounts", "PATCH /api/accounts",
+            "DELETE /api/accounts", "OPTIONS /api/accounts", "GET /api/Accounts", "GET /API/accounts",
+            "GET /api/%61ccounts", "GET /api/account", "GET /api/transfers/", "GET /api/Transfers",
+            "GET /api/%74ransfers", "GET /api/transfer", "POST /api/transfers/", "GET /api/accounts/1/", "GET /api/accounts/1/history",
             "POST /api/accounts/1", "POST /api/transfers/1", "PUT /api/transfers", "PATCH /api/transfers",
             "DELETE /api/transfers", "DELETE /api/transfers/1", "HEAD /api/accounts/1", "HEAD /api/transfers",
             "OPTIONS /api/transfers", "OPTIONS /api/accounts/1", "GET /API/accounts/1", "GET /api/Accounts/1",
@@ -63,6 +69,9 @@ class GatewayRoutesTest extends GatewayTest {
     /** Spring's firewall or Tomcat refuses these before anybody looks at the token. */
     @ParameterizedTest
     @ValueSource(strings = {
+            "GET /api//accounts", "GET //api/accounts", "GET /api/accounts;x", "GET /api/./accounts", "GET /api/accounts%2f",
+            "GET /api/cases/../accounts", "GET /api/accounts%00", "GET /api//transfers", "GET /api/transfers;x",
+            "GET /api/accounts/../transfers", "GET /api/transfers%2f", "PROPFIND /api/accounts", "get /api/accounts",
             "GET /api//accounts/1", "GET //api/accounts/1", "GET /api/accounts//1", "GET /api/accounts/../transfers/1",
             "GET /api/accounts/..", "GET /api/accounts/.", "GET /api/accounts/%2e%2e", "GET /api/accounts/%2E%2E/transfers/1",
             "GET /api/accounts/..%2ftransfers", "GET /api/accounts/%2f", "GET /api/accounts/%5c", "GET /api/accounts/1%00",

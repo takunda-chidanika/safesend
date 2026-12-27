@@ -21,6 +21,7 @@ class GatewayRoutes {
 
     static final String TRANSFERS = "/api/transfers";
     static final String TRANSFER = "/api/transfers/{id}";
+    static final String ACCOUNTS = "/api/accounts";
     static final String ACCOUNT = "/api/accounts/{id}";
     static final String CASES = "/api/cases";
     static final String CASE = "/api/cases/{id}";
@@ -30,7 +31,9 @@ class GatewayRoutes {
     RouterFunction<ServerResponse> toTheWallet(@Value("${WALLET_URL}") String walletUrl) {
         return route("wallet")
                 .route(RequestPredicates.POST(TRANSFERS).and(plainlySpelled()), http())
+                .route(RequestPredicates.GET(TRANSFERS).and(plainlySpelled()), http())
                 .route(RequestPredicates.GET(TRANSFER).and(plainlySpelled()), http())
+                .route(RequestPredicates.GET(ACCOUNTS).and(plainlySpelled()), http())
                 .route(RequestPredicates.GET(ACCOUNT).and(plainlySpelled()), http())
                 .before(ServiceRequest::forTheWallet)
                 .before(uri(checked("WALLET_URL", walletUrl)))
