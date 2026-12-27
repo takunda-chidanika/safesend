@@ -34,6 +34,10 @@ BROKER = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
 SECONDS = 30
 # More than the original topics take, so that Kafka decides what is too large, and not the library with its estimate.
 MAX_BYTES = 2097152
+# Set by dead-letters.sh after a yes to --all: send only what is before this offset, because only that was shown.
+CONFIRMED_BEFORE = os.environ.get("CONFIRMED_BEFORE")
+# dead-letters.sh expects this at the very end. Without it, output is missing.
+last_line = "== complete"
 USAGE = """Usage: dead-letters.sh list [wallet|cases|fraud]
        dead-letters.sh replay <wallet|cases|fraud> <topic>/<partition>/<offset>
        dead-letters.sh replay <wallet|cases|fraud> --all"""
@@ -82,6 +86,8 @@ async def read(consumer: AIOKafkaConsumer, service: str) -> list[Letter]:
             sys.exit(f"The topic {partition.topic} does not exist yet. Start Kafka again to create it.")
         position = (await consumer.beginning_offsets([partition]))[partition]
         end = (await consumer.end_offsets([partition]))[partition]
+    if CONFIRMED_BEFORE:
+        end = min(end, int(CONFIRMED_BEFORE))
     # Together and without waiting in between. Otherwise the library may first go to the end by itself, and the list
     # would look empty.
     consumer.assign([partition])
@@ -172,6 +178,7 @@ async def send(consumer: AIOKafkaConsumer, producer: AIOKafkaProducer, service: 
 
 
 async def replay(service: str, wanted: str) -> int:
+    global last_line
     async with open_consumer() as consumer:
         letters = await read(consumer, service)
         refused = disputed(letters)
@@ -181,19 +188,17 @@ async def replay(service: str, wanted: str) -> int:
         usable = [letter for letter in letters if letter.details and letter.position not in refused]
         chosen = different([letter for letter in usable if wanted in ("--all", letter.position)])
         unusable = len(letters) - len(usable) if wanted == "--all" else 0
-        if unusable:
+        if unusable and not CONFIRMED_BEFORE:
             print(f"Cannot be replayed: {unusable}. 'list' shows them and why.")
         if not chosen:
             where = "" if wanted == "--all" else f" at {wanted}"
             print(f"Nothing to send: {service} has set aside no usable event{where}.")
             return 1 if unusable or where else 0
-        if wanted == "--all":
+        if wanted == "--all" and not CONFIRMED_BEFORE:
             print(f"Will send back {len(chosen)}: {counts(letter.topic for letter in chosen)}.")
             print(f"Repeats left out: {len(usable) - len(chosen)}. Every service that reads these topics gets the events.")
-            print("Was the cause repaired? Type yes to send:", flush=True)
-            if (await asyncio.to_thread(sys.stdin.readline)).strip() != "yes":
-                print("Nothing was sent.")
-                return 1
+            last_line = f"== ask {letters[-1].offset + 1}"
+            return 0
 
         sent = unconfirmed = 0
         # One at a time and in order, so that the events of one sender stay in order.
@@ -246,3 +251,5 @@ except asyncio.CancelledError:
     sys.exit("Stopped, because Kafka did not answer. Is it running and healthy?")
 except (KafkaError, TimeoutError) as problem:
     sys.exit(f"Stopped, because Kafka did not answer as expected: {type(problem).__name__}. Is it running and healthy?")
+finally:
+    print(last_line, flush=True)
