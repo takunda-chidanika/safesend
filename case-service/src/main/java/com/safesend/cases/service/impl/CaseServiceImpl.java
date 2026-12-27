@@ -32,7 +32,7 @@ class CaseServiceImpl implements CaseService {
 
     @Override
     public CaseListResponse list(CaseStatus status) {
-        return CaseListResponse.of(cases.findOldest(status, MOST_SHOWN + 1), MOST_SHOWN);
+        return CaseListResponse.of(cases.findLongestHeld(status, MOST_SHOWN + 1), MOST_SHOWN);
     }
 
     /** Has no transaction around it, so the entry is committed before the case leaves this method. */

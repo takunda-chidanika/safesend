@@ -59,7 +59,7 @@ class CaseApiTest extends CaseTest {
         assertThat(response.statusCode()).isEqualTo(200);
         JsonNode line = json(response).at("/cases/0");
         assertThat(line.propertyNames()).containsExactlyInAnyOrder("id", "amount", "currency", "score", "reasons",
-                "status", "openedAt");
+                "status", "heldSince", "openedAt");
         assertThat(line.get("id").asString()).isEqualTo(opened.toString());
         assertThat(auditedBy(analyst)).isEmpty();
     }
@@ -88,7 +88,8 @@ class CaseApiTest extends CaseTest {
         assertThat(response.statusCode()).isEqualTo(200);
         JsonNode shown = json(response);
         assertThat(shown.propertyNames()).containsExactlyInAnyOrder("id", "transferId", "senderAccountId",
-                "recipientAccountId", "amount", "currency", "score", "reasons", "decidedBy", "status", "openedAt");
+                "recipientAccountId", "amount", "currency", "score", "reasons", "decidedBy", "status", "heldSince",
+                "openedAt");
         assertThat(shown.get("amount").isString()).isTrue();
         assertThat(shown.get("amount").asString()).isEqualTo(amount);
         assertThat(json(get(LIST)).at("/cases/0/amount").asString()).isEqualTo(amount);

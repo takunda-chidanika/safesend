@@ -80,14 +80,14 @@ public abstract class CaseTest {
     public record Audit(String actor, String action, String entityType, UUID entityId, String outcome,
             String reasonCode) { }
 
-    /** Puts a case straight into the database, opened this many days ago. */
+    /** Puts a case straight into the database, held for this many days and opened now. */
     protected UUID insertCase(String amount, int daysAgo) {
         UUID id = UUID.randomUUID();
         db.sql("""
                 INSERT INTO cases (id, transfer_id, sender_account_id, recipient_account_id, amount, currency, score,
-                    reasons, decided_by, correlation_id, status, opened_at)
+                    reasons, decided_by, correlation_id, status, held_since, opened_at)
                 VALUES (?, ?, ?, ?, ?::numeric, 'ZAR', 50, '{AMOUNT_UNUSUAL,NEW_RECIPIENT}', 'NEW', ?, 'OPEN',
-                    now() - ? * interval '1 day')""")
+                    now() - ? * interval '1 day', now())""")
                 .params(id, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), amount, UUID.randomUUID(), daysAgo)
                 .update();
         return id;

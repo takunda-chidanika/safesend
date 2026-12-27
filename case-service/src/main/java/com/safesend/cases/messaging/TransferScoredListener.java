@@ -7,10 +7,14 @@ import com.safesend.cases.enums.DecidedBy;
 import com.safesend.cases.enums.Decision;
 import com.safesend.cases.service.CaseOpeningService;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -26,6 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 class TransferScoredListener {
 
     private static final String TYPE = "transfer.scored";
+    /** The same as utcTime in the contract. */
+    private static final Pattern UTC_TIME =
+            Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z");
 
     private final CaseOpeningService cases;
     private final JsonMapper json;
@@ -48,7 +55,21 @@ class TransferScoredListener {
             cases.open(new ReviewRequest(
                     exact(event, "eventId", UUID::fromString),
                     exact(event, "correlationId", UUID::fromString),
+                    heldSince(event),
                     payment(event.path("data"))));
+        }
+    }
+
+    /** Java's own reader alone would also take other forms, such as another offset or no seconds. */
+    private static Instant heldSince(JsonNode event) {
+        String text = exact(event, "occurredAt", Function.identity());
+        if (!UTC_TIME.matcher(text).matches()) {
+            throw wrong("occurredAt");
+        }
+        try {
+            return OffsetDateTime.parse(text).toInstant();
+        } catch (DateTimeException e) {
+            throw wrong("occurredAt");
         }
     }
 

@@ -10,11 +10,11 @@ import java.util.UUID;
 
 /** One line of the list. It names no account and no transfer, because reading the list is not in the audit log. */
 public record CaseSummary(UUID id, String amount, String currency, Integer score, List<String> reasons,
-        CaseStatus status, Instant openedAt) {
+        CaseStatus status, Instant heldSince, Instant openedAt) {
 
     static CaseSummary of(ReviewCase found) {
         HeldPayment payment = found.payment();
         return new CaseSummary(found.id(), payment.amount().toString(), Money.CURRENCY, payment.score().orElse(null),
-                payment.reasons(), found.status(), found.openedAt());
+                payment.reasons(), found.status(), found.heldSince(), found.openedAt());
     }
 }

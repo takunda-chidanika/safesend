@@ -34,6 +34,7 @@ public class CaseEntity {
     private UUID correlationId;
     @Enumerated(EnumType.STRING)
     private CaseStatus status;
+    private Instant heldSince;
     private Instant openedAt;
 
     protected CaseEntity() { }
@@ -41,6 +42,6 @@ public class CaseEntity {
     public ReviewCase toDomain() {
         var payment = new HeldPayment(transferId, senderAccountId, recipientAccountId, new Money(amount),
                 Optional.ofNullable(score), List.of(reasons), decidedBy);
-        return new ReviewCase(id, payment, correlationId, status, openedAt);
+        return new ReviewCase(id, payment, correlationId, status, heldSince, openedAt);
     }
 }

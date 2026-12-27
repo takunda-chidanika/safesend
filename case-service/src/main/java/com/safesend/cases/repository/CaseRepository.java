@@ -29,7 +29,7 @@ public class CaseRepository {
         return rows.insertIfAbsent(opened.id(), payment.transferId(), payment.senderAccountId(),
                 payment.recipientAccountId(), payment.amount().amount(), Money.CURRENCY, payment.score().orElse(null),
                 payment.reasons().toArray(String[]::new), payment.decidedBy().name(), opened.correlationId(),
-                opened.status().name(), opened.openedAt()) == 1;
+                opened.status().name(), opened.heldSince(), opened.openedAt()) == 1;
     }
 
     public Optional<ReviewCase> find(UUID id) {
@@ -40,7 +40,8 @@ public class CaseRepository {
         return rows.findByTransferId(transferId).map(CaseEntity::toDomain);
     }
 
-    public List<ReviewCase> findOldest(CaseStatus status, int limit) {
-        return rows.findByStatusOrderByOpenedAtAscIdAsc(status, Limit.of(limit)).stream().map(CaseEntity::toDomain).toList();
+    public List<ReviewCase> findLongestHeld(CaseStatus status, int limit) {
+        return rows.findByStatusOrderByHeldSinceAscIdAsc(status, Limit.of(limit)).stream()
+                .map(CaseEntity::toDomain).toList();
     }
 }

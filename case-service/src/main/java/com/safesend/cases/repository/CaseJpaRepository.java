@@ -21,17 +21,17 @@ interface CaseJpaRepository extends Repository<CaseEntity, UUID> {
     @Modifying
     @Query(value = """
             INSERT INTO cases (id, transfer_id, sender_account_id, recipient_account_id, amount, currency, score, reasons,
-                decided_by, correlation_id, status, opened_at)
+                decided_by, correlation_id, status, held_since, opened_at)
             VALUES (:id, :transferId, :senderAccountId, :recipientAccountId, :amount, :currency, :score, :reasons,
-                :decidedBy, :correlationId, :status, :openedAt)
+                :decidedBy, :correlationId, :status, :heldSince, :openedAt)
             ON CONFLICT (transfer_id) DO NOTHING""", nativeQuery = true)
     int insertIfAbsent(UUID id, UUID transferId, UUID senderAccountId, UUID recipientAccountId, BigDecimal amount,
             String currency, Integer score, String[] reasons, String decidedBy, UUID correlationId, String status,
-            Instant openedAt);
+            Instant heldSince, Instant openedAt);
 
     Optional<CaseEntity> findById(UUID id);
 
     Optional<CaseEntity> findByTransferId(UUID transferId);
 
-    List<CaseEntity> findByStatusOrderByOpenedAtAscIdAsc(CaseStatus status, Limit limit);
+    List<CaseEntity> findByStatusOrderByHeldSinceAscIdAsc(CaseStatus status, Limit limit);
 }

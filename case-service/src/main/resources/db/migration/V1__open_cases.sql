@@ -13,11 +13,13 @@ CREATE TABLE cases (
     decided_by           varchar(3) NOT NULL CHECK (decided_by IN ('OLD', 'NEW')),
     correlation_id       uuid NOT NULL,
     status               varchar(20) NOT NULL CONSTRAINT known_status CHECK (status IN ('OPEN')),
+    -- When fraud sent the payment to a person. opened_at is later if this service was behind.
+    held_since           timestamptz NOT NULL,
     opened_at            timestamptz NOT NULL,
     CONSTRAINT one_case_per_transfer UNIQUE (transfer_id),
     CONSTRAINT different_accounts CHECK (sender_account_id <> recipient_account_id)
 );
-CREATE INDEX cases_oldest_first ON cases (status, opened_at, id);
+CREATE INDEX cases_longest_held_first ON cases (status, held_since, id);
 
 CREATE TABLE processed_events (
     event_id     uuid PRIMARY KEY,

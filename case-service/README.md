@@ -12,10 +12,11 @@ Shows analysts the payments that wait for a person. When fraud answers `REVIEW`,
 
 | Call | Success | Errors |
 |---|---|---|
-| `GET /api/cases?status=OPEN` | `200`, the oldest first | `400`, `401`, `403`, `503` |
+| `GET /api/cases?status=OPEN` | `200`, the longest held payment first | `400`, `401`, `403`, `503` |
 | `GET /api/cases/{id}` | `200` with all details and reasons | `400`, `401`, `403`, `404`, `503` |
 
 - The list has at most 100 cases. `hasMore` says whether there are others. It shows no account or transfer IDs, because reading the list is not recorded.
+- `heldSince` is when fraud sent the payment to a person, and it decides the order. `openedAt` is when this service opened the case. After a long stop the events are read side by side, so that order would say nothing about who waits longest.
 - `status` is required. `OPEN` is the only status so far, and anything else gets `400`.
 - `score` is `null` when the old rule decided, because that rule has no score. A reason code that this service does not know is shown as it is.
 - Amounts are text with two decimals.
@@ -52,7 +53,7 @@ The service reads `transfer.scored` from Kafka, in its own consumer group. So it
 
 - **`REVIEW` opens a case.** `APPROVE` and `BLOCK` are skipped and leave no row. Of those events only the type, version and decision are checked.
 - **One case per payment.** Kafka can deliver an event twice. The event ID, the case and the audit entry are saved in one transaction, and a unique key on the transfer decides if two arrive at once. A repeat changes nothing.
-- **A contradiction is an error:** the same transfer with other details, or an event ID that was used for another transfer. `processed_events` keeps the transfer of each event ID to notice that.
+- **A contradiction is an error:** the same transfer with other details, or an event ID that was used for another transfer. `processed_events` keeps the transfer of each event ID to notice that. Another time in the event is not a contradiction: the payment is the same, so the case keeps its first time.
 - **An event that cannot be used is tried again without end**, and holds back the later events in its partition. Skipping it would hide a held payment from everyone. Look for `will be tried again` in the log, with the topic, partition and offset, never the content. Kafka deletes events after 7 days, so act before that.
 - While Kafka is down the service starts and shows the cases that it has.
 

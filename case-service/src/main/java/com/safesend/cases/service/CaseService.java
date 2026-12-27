@@ -8,7 +8,7 @@ import java.util.UUID;
 
 public interface CaseService {
 
-    /** Oldest first, at most 100. */
+    /** The longest held payment first, at most 100. */
     CaseListResponse list(CaseStatus status);
 
     /**

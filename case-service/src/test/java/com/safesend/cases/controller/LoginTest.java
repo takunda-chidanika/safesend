@@ -241,7 +241,14 @@ class LoginTest extends CaseTest {
             assertThat(response.body()).doesNotContain(token, analyst.toString(), reason, "5000.00");
         }
 
+        for (String address : List.of("/api/cases?status=OPEN", "/api/cases/" + opened)) {
+            assertThat(send(as(token, uri(address)).method("HEAD", BodyPublishers.noBody()).build()).statusCode())
+                    .isEqualTo(403);
+        }
+
         assertThat(auditedBy(analyst)).containsExactly(
+                new Audit(analyst.toString(), "LIST_CASES", "USER", analyst, "REFUSED", reason),
+                new Audit(analyst.toString(), "READ_CASE", "USER", analyst, "REFUSED", reason),
                 new Audit(analyst.toString(), "LIST_CASES", "USER", analyst, "REFUSED", reason),
                 new Audit(analyst.toString(), "READ_CASE", "USER", analyst, "REFUSED", reason));
         assertThat(output.getAll()).doesNotContain(token);

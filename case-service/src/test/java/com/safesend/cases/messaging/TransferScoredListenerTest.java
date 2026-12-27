@@ -38,6 +38,7 @@ class TransferScoredListenerTest extends CaseTest {
     private static final Path CONTRACTS = Path.of("../contracts");
     /** Occur nowhere else, so that a leak into the log can be seen. One word, because Jackson's errors repeat words. */
     private static final String AMOUNT = "7777.77";
+    private static final String OCCURRED_AT = "2026-12-27T08:00:01Z";
     private static final String SECRET = "contentOfTheEvent";
     private static final AtomicInteger NEXT_PARTITION = new AtomicInteger();
 
@@ -118,6 +119,34 @@ class TransferScoredListenerTest extends CaseTest {
         assertThat(casesFor(transfer)).isEqualTo(1);
     }
 
+    /** After a long stop the partitions are read side by side, so the order of arrival says nothing. */
+    @Test
+    void whoeverWaitsLongestComesFirstWhateverTheOrderOfArrival() {
+        UUID heldLater = UUID.randomUUID();
+        publish(event(heldLater, "REVIEW").replace(OCCURRED_AT, "2002-01-01T00:00:00Z"), 0);
+        waitForACase(heldLater);
+        publish(event(transfer, "REVIEW").replace(OCCURRED_AT, "2001-01-01T00:00:00.123456Z"), 1);
+        waitForACase(transfer);
+
+        String first = read(transfer).get("id").asString();
+        String second = read(heldLater).get("id").asString();
+        assertThat(json(get("/api/cases?status=OPEN")).get("cases").findValuesAsString("id"))
+                .containsSubsequence(first, second);
+        assertThat(read(transfer).path("heldSince").asString()).isEqualTo("2001-01-01T00:00:00.123456Z");
+    }
+
+    /** The time belongs to the event and not to the payment. Nobody gains if this holds back a partition. */
+    @Test
+    void aRepeatThatDiffersOnlyInItsTimeKeepsTheFirstTime() {
+        String event = event(transfer, "REVIEW");
+
+        publish(event, 2);
+        publish(event.replace(OCCURRED_AT, "2026-12-27T09:09:09Z"), 2);
+
+        waiting().untilAsserted(() -> assertThat(openings(transfer)).containsExactly("OPENED", "REPLAYED"));
+        assertThat(read(transfer).path("heldSince").asString()).isEqualTo(OCCURRED_AT);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"APPROVE", "BLOCK"})
     void leavesNoTraceOfAPaymentThatNobodyHasToReview(String decision) throws IOException {
@@ -168,6 +197,16 @@ class TransferScoredListenerTest extends CaseTest {
             "\"eventId\":\"              | \"eventId\":\"contentOfTheEvent",
             "\"transferId\":\"           | \"transferId\":\"contentOfTheEvent",
             "\"correlationId\":          | \"other\":",
+            "\"occurredAt\":             | \"other\":",
+            "T08:00:01Z                  | T08:00:01",
+            "T08:00:01Z                  | T08:00:01+00:00",
+            "T08:00:01Z                  | T08:00Z",
+            "T08:00:01Z                  | T08:00:01.Z",
+            "T08:00:01Z                  | T24:00:00Z",
+            "2026-12-27T                 | 2026-02-30T",
+            "2026-12-27T                 | +2026-12-27T",
+            "\"2026-12-27T08:00:01Z\"     | 1798358401",
+            "\"2026-12-27T08:00:01Z\"     | \"contentOfTheEvent\"",
             "\"score\":50                | \"other\":50",
             "\"score\":50                | \"score\":-1",
             "\"score\":50                | \"score\":50.5",

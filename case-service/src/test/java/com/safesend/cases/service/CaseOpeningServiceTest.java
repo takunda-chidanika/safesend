@@ -9,6 +9,7 @@ import com.safesend.cases.domain.Money;
 import com.safesend.cases.domain.ReviewRequest;
 import com.safesend.cases.enums.DecidedBy;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 class CaseOpeningServiceTest extends CaseTest {
 
+    private static final Instant HELD_SINCE = Instant.parse("2026-12-27T08:00:00Z");
+
     @Autowired
     private CaseOpeningService cases;
 
@@ -29,7 +32,7 @@ class CaseOpeningServiceTest extends CaseTest {
     @Test
     void opensACaseWithItsAuditEntry() {
         UUID correlation = UUID.randomUUID();
-        cases.open(new ReviewRequest(event, correlation, payment));
+        cases.open(new ReviewRequest(event, correlation, HELD_SINCE, payment));
 
         assertThat(db.sql("SELECT status || ' ' || amount || ' ' || currency FROM cases WHERE transfer_id = ?")
                 .param(payment.transferId()).query(String.class).single()).isEqualTo("OPEN 5000.00 ZAR");
@@ -70,7 +73,7 @@ class CaseOpeningServiceTest extends CaseTest {
 
     @Test
     void refusesTheSameTransferWithOtherDetailsAndRemembersNothing() {
-        cases.open(new ReviewRequest(event, UUID.randomUUID(), payment));
+        cases.open(new ReviewRequest(event, UUID.randomUUID(), HELD_SINCE, payment));
         var other = new HeldPayment(payment.transferId(), payment.senderAccountId(), payment.recipientAccountId(),
                 new Money(new BigDecimal("5000.01")), payment.score(), payment.reasons(), payment.decidedBy());
         UUID secondEvent = UUID.randomUUID();
@@ -85,10 +88,10 @@ class CaseOpeningServiceTest extends CaseTest {
     /** Also when that other transfer already has its own case, so that it would look like a harmless repeat. */
     @Test
     void refusesAnEventIdThatWasUsedForAnotherTransfer() {
-        cases.open(new ReviewRequest(event, UUID.randomUUID(), payment));
+        cases.open(new ReviewRequest(event, UUID.randomUUID(), HELD_SINCE, payment));
         HeldPayment unknown = payment("5000.00");
         HeldPayment known = payment("5000.00");
-        cases.open(new ReviewRequest(UUID.randomUUID(), UUID.randomUUID(), known));
+        cases.open(new ReviewRequest(UUID.randomUUID(), UUID.randomUUID(), HELD_SINCE, known));
 
         assertRefused(event, unknown, "another transfer");
         assertRefused(event, known, "another transfer");
@@ -100,18 +103,18 @@ class CaseOpeningServiceTest extends CaseTest {
     @Test
     void opensNothingThatItCannotRecord() {
         whileTheAuditLogAcceptsOnly("outcome <> 'OPENED'", () ->
-                assertThatThrownBy(() -> cases.open(new ReviewRequest(event, UUID.randomUUID(), payment)))
+                assertThatThrownBy(() -> cases.open(new ReviewRequest(event, UUID.randomUUID(), HELD_SINCE, payment)))
                         .hasStackTraceContaining("broken"));
         assertThat(casesFor(payment.transferId())).isZero();
         assertThat(isRemembered(event)).isFalse();
 
-        cases.open(new ReviewRequest(event, UUID.randomUUID(), payment));
+        cases.open(new ReviewRequest(event, UUID.randomUUID(), HELD_SINCE, payment));
         assertThat(openings(payment.transferId())).containsExactly("OPENED");
     }
 
     private Callable<Boolean> opening(UUID eventId, HeldPayment held) {
         return () -> {
-            cases.open(new ReviewRequest(eventId, UUID.randomUUID(), held));
+            cases.open(new ReviewRequest(eventId, UUID.randomUUID(), HELD_SINCE, held));
             return true;
         };
     }
@@ -123,7 +126,7 @@ class CaseOpeningServiceTest extends CaseTest {
     }
 
     private void assertRefused(UUID eventId, HeldPayment held, String message) {
-        assertThatThrownBy(() -> cases.open(new ReviewRequest(eventId, UUID.randomUUID(), held)))
+        assertThatThrownBy(() -> cases.open(new ReviewRequest(eventId, UUID.randomUUID(), HELD_SINCE, held)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining(message)
                 .hasMessageNotContaining(held.transferId().toString());
     }

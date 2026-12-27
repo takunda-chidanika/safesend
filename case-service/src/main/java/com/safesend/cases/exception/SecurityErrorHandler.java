@@ -26,7 +26,10 @@ class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHand
     /** The names in the audit log. Never the address itself, because it may hold anything. */
     private static final Map<RequestMatcher, String> ACTIONS = Map.of(
             call(HttpMethod.GET, "/api/cases"), "LIST_CASES",
-            call(HttpMethod.GET, "/api/cases/{id}"), "READ_CASE");
+            call(HttpMethod.GET, "/api/cases/{id}"), "READ_CASE",
+            // Spring answers HEAD like GET, without the body.
+            call(HttpMethod.HEAD, "/api/cases"), "LIST_CASES",
+            call(HttpMethod.HEAD, "/api/cases/{id}"), "READ_CASE");
     private static final String OTHER_ACTION = "OTHER";
     private static final String ANALYST = "analyst";
 
