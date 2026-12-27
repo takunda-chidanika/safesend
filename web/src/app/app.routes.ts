@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { only, toStartScreen } from './core/guards';
 import { askBeforeLeaving, CasePage } from './features/cases/case-page';
 import { Cases } from './features/cases/cases';
+import { Comparison } from './features/comparison/comparison';
 import { LegalPage } from './features/legal/legal-page';
 import { Payments } from './features/payments/payments';
 import { Start } from './features/start/start';
@@ -27,6 +28,12 @@ export const routes: Routes = [
     canActivate: [only('analyst')],
     canDeactivate: [askBeforeLeaving],
     title: 'Case - SafeSend',
+  },
+  {
+    path: 'comparison',
+    component: Comparison,
+    canActivate: [only('analyst')],
+    title: 'Comparison - SafeSend',
   },
   {
     path: 'terms',

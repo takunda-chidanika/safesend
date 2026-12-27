@@ -15,7 +15,7 @@ A payments demo that checks every transfer for fraud before the money moves. The
 
 The Java versions differ on purpose, to show that each service can upgrade on its own. See `documentation/adr/0002-java-version-per-service.md`.
 
-**Not built yet:** the screen that compares the old fraud rules with the new ones, the AI summary of a held payment, and a second wallet.
+**Not built yet:** the AI summary of a held payment, and a second wallet.
 
 ## Start it
 
@@ -35,7 +35,7 @@ Then open `http://localhost:8080`.
 | Log in as | With the password that you set as | What this person sees |
 |---|---|---|
 | `customer1`, `customer2` | `DEMO_CUSTOMER_PASSWORD` | Their own balance, a form to send money, and the payments they sent and received |
-| `analyst1` | `DEMO_ANALYST_PASSWORD` | The payments that wait for a person, why they are held, and the decision |
+| `analyst1` | `DEMO_ANALYST_PASSWORD` | The payments that wait for a person, why they are held, and the decision. Also where the old and the new fraud rules differ |
 
 The browser remembers one login at a time. To see several people at once, use a private window or a second browser.
 

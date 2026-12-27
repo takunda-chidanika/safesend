@@ -6,7 +6,7 @@ NGINX is the only part of SafeSend with a published port: `127.0.0.1:8080`, whic
 
 | Address | Goes to |
 |---|---|
-| `/`, `/payments`, `/cases`, `/cases/<id>`, `/terms`, `/privacy` | The web app. All are the same `index.html` |
+| `/`, `/payments`, `/cases`, `/cases/<id>`, `/comparison`, `/terms`, `/privacy` | The web app. All are the same `index.html` |
 | Built files with a hash in their name, `/legal/terms.md`, `/legal/privacy.md`, `/favicon.ico` | The files of the web app |
 | `/api/` | `gateway-1` or `gateway-2` |
 | `/auth/realms/safesend/protocol/openid-connect/`, `/auth/realms/safesend/login-actions/` and `/auth/realms/safesend/.well-known/openid-configuration` | Keycloak |

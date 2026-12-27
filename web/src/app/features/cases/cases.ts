@@ -8,14 +8,15 @@ import { readableProblem } from '../../core/problem';
 import { AmountPipe } from '../../shared/amount-pipe';
 import { Loading } from '../../shared/loading';
 import { ProblemBox } from '../../shared/problem-box';
+import { reasonText, TIME } from '../../shared/words';
 import { CasesApi } from './cases-api';
-import { heldFor, reasonText, TIME } from './words';
+import { heldFor } from './words';
 
 /** The open cases. Only the button loads them again: a timer would keep an unattended login alive. */
 @Component({
   imports: [AmountPipe, DatePipe, Loading, MatButton, ProblemBox, RouterLink],
   selector: 'app-cases',
-  styleUrl: './cases.scss',
+  styleUrl: '../../shared/list.scss',
   templateUrl: './cases.html',
 })
 export class Cases {
