@@ -16,7 +16,19 @@ docker compose exec keycloak bash -c 'KC_CLI_PASSWORD=$KCRAW_BOOTSTRAP_ADMIN_PAS
   --no-config --server http://localhost:8080/auth --realm master --user admin -r safesend --fields username,enabled'
 ```
 
+## The login page
+
+`themes/safesend` gives Keycloak's own login pages SafeSend's colours. It is one style file and its settings, without templates or scripts, so the pages themselves stay Keycloak's and are corrected with each new version. The colours are a copy of those in the web app's `_theme.scss`. `infra/check_platform.sh` fails if the two differ, or if the theme holds any other file. CI does not run this check for a change only in `web/` or `legal/`, so run it yourself after changing a colour of the web app.
+
+The folder is mounted read-only. After a change to the style file, reload the login page. If nothing changes, restart Keycloak.
+
+## After logout
+
+Keycloak sends the browser only to `http://localhost:8080/`, the same single address as after login. Any other address is refused, so a link to our logout cannot lead to a foreign site.
+
 ## Import a changed file or a new demo password
+
+**If your database is older than the web app, do this once.** Without it, the login page keeps Keycloak's colours. `infra/check_platform.sh` tells you if it is needed.
 
 Keycloak imports the realm only if it does not exist, so a restart does not pick up a change. Run this from the root of the repository:
 

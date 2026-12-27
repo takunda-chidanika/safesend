@@ -2,6 +2,7 @@
   "realm": "safesend",
   "enabled": true,
   "sslRequired": "external",
+  "loginTheme": "safesend",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "accessTokenLifespan": 300,
@@ -71,7 +72,10 @@
       "redirectUris": ["http://localhost:8080/"],
       "webOrigins": [],
       "fullScopeAllowed": false,
-      "attributes": { "pkce.code.challenge.method": "S256" },
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/"
+      },
       "defaultClientScopes": ["basic", "roles"],
       "optionalClientScopes": [],
       "protocolMappers": [

@@ -23,7 +23,10 @@ x-gateway: &gateway
 services:
   # The only published port, and only for this computer. Without 127.0.0.1 the whole local network could reach it.
   load-balancer:
-    image: nginx:1.30.9-alpine
+    # NGINX with the finished web app. The context is the whole repository, and .dockerignore limits it.
+    build:
+      context: .
+      dockerfile: load-balancer/Dockerfile
     # The image's own nginx user. It cannot use a port below 1024, and does not need to.
     user: "101:101"
     read_only: true
@@ -153,6 +156,8 @@ services:
       DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:?is required, see .env.example}
     volumes:
       - ./infra/keycloak/safesend-realm.json:/opt/keycloak/data/import/safesend-realm.json:ro
+      # The colours of the login page.
+      - ./infra/keycloak/themes/safesend:/opt/keycloak/themes/safesend:ro
     depends_on:
       postgres:
         condition: service_healthy

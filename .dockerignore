@@ -1,0 +1,10 @@
+# For load-balancer/Dockerfile, whose build context is the root of the repository. Nothing gets in unless it is listed.
+*
+!web
+!legal/PRIVACY_NOTICE.md
+!legal/TERMS_OF_USE.md
+web/node_modules
+web/dist
+web/.angular
+web/coverage
+**/.env*

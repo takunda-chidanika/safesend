@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Proves what nginx.conf promises: a POST is never sent twice, only the listed addresses are open, forged
-# headers do not get through, normal use never meets the rate limits, and logs hold nothing secret.
+# headers do not get through, the web app gets its strict browser rules, normal use never meets the rate limits,
+# and logs hold nothing secret.
 # Runs the real load balancer from docker-compose.yml against fake gateways that count requests (stub.py).
+# Does not build the web app: small stand-in files take its place, in the image that the Dockerfile starts from.
 # Needs Docker with Compose. Uses its own project and publishes no port, so the real stack can keep running.
 # It removes everything afterwards and is safe to run twice. Takes about three and a half minutes.
 # To test another configuration: bash load-balancer/test.sh /absolute/path/nginx.conf
@@ -14,7 +16,11 @@ export COMPOSE_FILE=docker-compose.yml:load-balancer/test.yml
 export COMPOSE_ENV_FILES=.env.example
 export TEST_NGINX_CONF="${1:-$PWD/load-balancer/nginx.conf}"
 
+TEST_NGINX_IMAGE=$(sed -nE 's/^FROM (nginx:[^ ]+)$/\1/p' load-balancer/Dockerfile)
+export TEST_NGINX_IMAGE
+
 work=$(mktemp -d)
+export TEST_WEB="$work/web"
 clean_up() { docker compose down -v --timeout 1 > /dev/null 2>&1; rm -rf "$work"; }
 trap clean_up EXIT
 trap 'exit 130' INT TERM
@@ -33,7 +39,7 @@ request() {
     -e 'http://localhost:8080/?code=SECRET-REFERER' "$@"
 }
 status() { request -o /dev/null -w '%{http_code}' "$@"; }
-get() { status "http://localhost:8080$1?code=SECRET-QUERY"; }
+get() { status "${@:2}" "http://localhost:8080$1?code=SECRET-QUERY"; }
 post() { status -d '{"amount":"100.00"}' "http://localhost:8080$1?code=SECRET-QUERY"; }
 # Arguments: stub, what to ask. /mode/NAME also sets the count to zero.
 stub() { in_client curl -s --max-time 5 "http://$1:9000$2"; }
@@ -45,6 +51,18 @@ start_as() { both ok; sleep 6; get "$ACCOUNT" > /dev/null; get "$ACCOUNT" > /dev
 ACCOUNT=/api/accounts/11111111-1111-4111-8111-111111111111
 CASE=/api/cases/33333333-3333-4333-8333-333333333333
 LOGIN=/auth/realms/safesend/protocol/openid-connect
+
+# The names and the placeholder are what the real build writes. The files that must not be served exist too.
+mkdir -p "$TEST_WEB/media" "$TEST_WEB/legal"
+echo '<!doctype html><app-root ngCspNonce="CSP_NONCE_PLACEHOLDER"></app-root><style nonce="CSP_NONCE_PLACEHOLDER"></style>' > "$TEST_WEB/index.html"
+for file in main-ABCD2345.js chunk-aB_d-345.js styles-ABCD2345.css media/roboto-latin-400-normal-ABCD2345.woff2 \
+  media/roboto-latin-400-normal-ABCD2345.woff legal/terms.md legal/privacy.md favicon.ico; do
+  echo "STAND-IN $file CSP_NONCE_PLACEHOLDER" > "$TEST_WEB/$file"
+done
+for file in index.html.gz main-ABCD2345.js.map main-ABCD2345.js.gz main.js settings.json legal/other.md media/x.svg; do
+  echo "NOT SERVED $file" > "$TEST_WEB/$file"
+done
+chmod 755 "$work"; chmod -R a+rX "$TEST_WEB"
 
 start_load_balancer() {
   docker compose up -d --no-deps --force-recreate --wait load-balancer client > "$work/start.txt" 2>&1 \
@@ -134,7 +152,34 @@ while read -r path; do
   code=$(status "http://localhost:8080$path")
   [ "$code" = 404 ] || wrong+=" $path=$code"
 done <<PATHS
-/
+/index.html
+/index.html.gz
+/payments/
+/Payments
+/payments/x
+/cases/
+/cases/123
+/cases/33333333-3333-4333-8333-33333333333
+/cases/33333333-3333-4333-8333-333333333333/
+/cases/33333333-3333-4333-8333-333333333333/resolve
+/terms/../index.html
+/%70ayments
+/login
+/main.js
+/main-ABCD2345.js.map
+/main-ABCD2345.js.gz
+/main-ABCD2345.js/
+/main-ZZZZ9999.js
+/settings.json
+/50x.html
+/media
+/media/
+/media/x.svg
+/media/../main-ABCD2345.js
+/legal
+/legal/
+/legal/other.md
+/legal/TERMS_OF_USE.md
 /api
 /API/transfers
 /actuator/health
@@ -226,6 +271,67 @@ grep -qiE '^server: nginx$' <<< "$headers" && ok "the NGINX version is hidden" |
 headers=$(request -D - -o /dev/null "http://localhost:8080$LOGIN/auth" | tr -d '\r')
 same "a Keycloak answer keeps its own headers" "$(grep -iE '^(x-frame-options|content-security-policy):' <<< "$headers")" "X-Frame-Options: STUB"
 
+echo "== The web app"
+both ok
+stub keycloak /mode/ok > /dev/null
+# Arguments: a header, the answer with its headers. Prints the value.
+header() { grep -i "^$1: " <<< "$2" | cut -d ' ' -f 2-; }
+rules="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-CODE'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+seen=''
+# Each request asks for a compressed part of the page.
+for page in / / /payments /cases "${CASE#/api}" /terms /privacy; do
+  answer=$(request -i -H 'Accept-Encoding: gzip, br' -H 'Range: bytes=0-20' \
+    "http://localhost:8080$page?code=SECRET-QUERY" | tr -d '\r')
+  policy=$(header content-security-policy "$answer")
+  code=$(grep -oP "'nonce-\K[0-9a-f]{32}(?=')" <<< "$policy")
+  seen+="$code"$'\n'
+  same "page $page: 200, HTML, never stored" \
+    "$(head -n 1 <<< "$answer" | cut -d ' ' -f 2) $(header content-type "$answer") $(header cache-control "$answer") $(header content-encoding "$answer")" \
+    "200 text/html; charset=utf-8 no-store "
+  same "page $page: exactly the agreed browser rules" "${policy/nonce-$code/nonce-CODE}" "$rules"
+  same "page $page: the page holds the code of its header, twice, and no placeholder" \
+    "$(tail -n 1 <<< "$answer")" "<!doctype html><app-root ngCspNonce=\"$code\"></app-root><style nonce=\"$code\"></style>"
+done
+same "7 loads get 7 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 7
+# These are the values that NGINX itself would compare for this file. One at a time, because it answers 304 to both
+# together only if both fit, and each needs its own line in nginx.conf. After a 304 the page would keep an old code.
+read -r seconds size < <(stat -c '%Y %s' "$TEST_WEB/index.html")
+same "a page asked for with its own If-Modified-Since is sent again" \
+  "$(get / -H "If-Modified-Since: $(LC_ALL=C date -u -d "@$seconds" '+%a, %d %b %Y %H:%M:%S GMT')")" 200
+same "a page asked for with its own If-None-Match is sent again" "$(get / -H "If-None-Match: \"$(printf '%x-%x' "$seconds" "$size")\"")" 200
+same "a page has each security header once, and nothing to ask 'has it changed' with" \
+  "$(grep -ciE '^(x-content-type-options: nosniff|x-frame-options: DENY|referrer-policy: no-referrer|content-security-policy: .*|cache-control: .*)$' <<< "$answer") $(grep -ciE '^(etag|last-modified|accept-ranges):' <<< "$answer")" "5 0"
+year='public, max-age=31536000, immutable'
+while read -r path type cache; do
+  answer=$(request -i -H 'Accept-Encoding: gzip, br' "http://localhost:8080$path" | tr -d '\r')
+  same "file $path: type, caching, and its content unchanged" \
+    "$(head -n 1 <<< "$answer" | cut -d ' ' -f 2) $(header content-type "$answer") | $(header cache-control "$answer") | $(tail -n 1 <<< "$answer")" \
+    "200 ${type/;/; } | ${cache} | STAND-IN ${path#/} CSP_NONCE_PLACEHOLDER"
+  same "file $path: each security header once" \
+    "$(grep -ciE "^(x-content-type-options: nosniff|x-frame-options: DENY|referrer-policy: no-referrer|content-security-policy: default-src 'none'; frame-ancestors 'none')$" <<< "$answer")" 4
+done <<FILES
+/main-ABCD2345.js text/javascript;charset=utf-8 $year
+/chunk-aB_d-345.js text/javascript;charset=utf-8 $year
+/styles-ABCD2345.css text/css;charset=utf-8 $year
+/media/roboto-latin-400-normal-ABCD2345.woff2 font/woff2 $year
+/media/roboto-latin-400-normal-ABCD2345.woff font/woff $year
+/legal/terms.md text/markdown;charset=utf-8 no-store
+/legal/privacy.md text/markdown;charset=utf-8 no-store
+/favicon.ico image/x-icon no-store
+FILES
+same "a missing built file is 404 and not kept for a year" \
+  "$(request -o /dev/null -w '%{http_code} %header{cache-control}' http://localhost:8080/main-ZZZZ9999.js)" "404 no-store"
+wrong=''
+for path in / /payments /main-ABCD2345.js /legal/terms.md; do
+  [ "$(status -I "http://localhost:8080$path")" = 200 ] || wrong+=" HEAD $path"
+  for method in POST PUT PATCH DELETE OPTIONS; do
+    answer=$(request -X "$method" -d SECRET-BODY -w ' %{http_code} %{content_type} %header{allow}' "http://localhost:8080$path")
+    [[ "$answer" == *'"status":405,'*' 405 application/problem+json GET, HEAD' ]] || wrong+=" $method $path=$answer"
+  done
+done
+same "pages and files answer HEAD, and refuse other methods with 405" "${wrong:-none}" none
+same "none of this reached a gateway or Keycloak" "$(total) $(stub keycloak /count)" "0 0"
+
 echo "== Errors and sizes"
 # Arguments: status, a part of the text, then the request.
 problem() {
@@ -236,6 +342,7 @@ problem() {
     && ok "$code is a problem detail that says: $text" || bad "$code: got $output"
 }
 problem 404 'nothing at this address' http://localhost:8080/nothing
+problem 404 'nothing at this address' http://localhost:8080/nothing.html
 in_client sh -c 'head -c 16384 /dev/zero | tr "\0" a > /tmp/limit; head -c 16385 /dev/zero | tr "\0" a > /tmp/over'
 same "a body of exactly 16 KB is accepted" "$(status --data-binary @/tmp/limit http://localhost:8080/api/transfers)" 200
 problem 413 '16 KB' --data-binary @/tmp/over http://localhost:8080/api/transfers
@@ -295,6 +402,9 @@ get /api/SECRET-PATH > /dev/null
 get "/api/cases/SECRET-PATH/resolve" > /dev/null
 get /api/cases > /dev/null
 get "$CASE" > /dev/null
+get /api/accounts > /dev/null
+get "/cases/SECRET-PATH" > /dev/null
+get "/SECRET-PATH-ABCD2345.js" > /dev/null
 request -X POST -d 'password=SECRET-BODY' "http://localhost:8080$LOGIN/token" > /dev/null
 # Docker may need a moment to store the last line.
 for _ in $(seq 20); do
@@ -303,6 +413,8 @@ for _ in $(seq 20); do
   sleep 0.5
 done
 for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" \
+  "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /terms 200" \
+  "GET /privacy 200" "GET /(file) 200" "GET /media/(file) 200" "GET /legal/(file) 200" "GET /(file) 404" \
   "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" 'GET (other) 200' "POST $LOGIN/token 200"; do
   grep -qF -- "$expected" <<< "$logs" && ok "the log shows: $expected" || bad "the log does not show: $expected"
 done
@@ -318,7 +430,7 @@ if grep -v '^ *#' "$TEST_NGINX_CONF" | grep -q non_idempotent; then
 else
   sed 's/^\( *proxy_next_upstream\) .*;/\1 error timeout non_idempotent;/' "$TEST_NGINX_CONF" > "$work/nginx.conf"
   grep -q 'timeout non_idempotent;' "$work/nginx.conf" || bad "could not add non_idempotent to the copy"
-  chmod 755 "$work"; chmod 644 "$work/nginx.conf"
+  chmod 644 "$work/nginx.conf"
   export TEST_NGINX_CONF="$work/nginx.conf"
   start_load_balancer
   wait_for_gateways || bad "NGINX with the changed copy does not find both gateways"
