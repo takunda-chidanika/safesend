@@ -1,0 +1,109 @@
+<h2 #heading tabindex="-1">{{ title() }}</h2>
+
+<!-- Always there, because screen readers only announce a change inside it. -->
+<div role="status">
+  @if (accepted(); as sent) {
+    <p class="accepted">
+      SafeSend accepted your payment of
+      <strong>{{ sent.request.amount | amount: sent.request.currency }}</strong> to the account
+      ending in {{ sent.request.recipientAccountNumber.slice(-4) }}. Follow it under "Recent
+      payments".
+    </p>
+  }
+</div>
+
+@switch (step()) {
+  @case ('form') {
+    @if (problem()) {
+      <app-problem-box [message]="problem()" />
+    }
+    @if (accounts().length) {
+      <form novalidate autocomplete="off" (submit)="check($event)">
+        @if (accounts().length > 1) {
+          <mat-form-field appearance="outline">
+            <mat-label>From your account</mat-label>
+            <select matNativeControl [formField]="fields.sender">
+              <option value="">Choose an account</option>
+              @for (account of accounts(); track account.id) {
+                <option [value]="account.id">
+                  Account ending in {{ account.accountNumber.slice(-4) }}
+                </option>
+              }
+            </select>
+            <mat-error>{{ fields.sender().errors()[0]?.message }}</mat-error>
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline">
+          <mat-label>Recipient's account number</mat-label>
+          <input matInput inputmode="numeric" [formField]="fields.recipient" />
+          <mat-hint>10 digits</mat-hint>
+          <mat-error>{{ fields.recipient().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Amount in {{ (sender() ?? accounts()[0]).currency }}</mat-label>
+          <input matInput inputmode="decimal" [formField]="fields.amount" />
+          @if (amount(); as amount) {
+            <mat-hint>Will be sent: {{ amount | amount: (sender() ?? accounts()[0]).currency }}</mat-hint>
+          } @else {
+            <mat-hint>Such as 100 or 100.50</mat-hint>
+          }
+          <mat-error>{{ fields.amount().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+        <button matButton="filled" type="submit">Continue</button>
+      </form>
+    } @else {
+      <p>You have no account yet, so you cannot send money.</p>
+    }
+  }
+  @case ('sending') {
+    <app-loading label="Waiting for the answer. Leaving this page may not stop the payment." />
+  }
+  @default {
+    @if (attempt(); as attempt) {
+      <p>
+        <strong>{{ attempt.request.amount | amount: attempt.request.currency }}</strong> to the
+        account ending in
+        <strong>{{ attempt.request.recipientAccountNumber.slice(-4) }}</strong
+        >, from your account ending in {{ attempt.sender.accountNumber.slice(-4) }}.
+      </p>
+    }
+    @switch (step()) {
+      @case ('confirm') {
+        <p>
+          You cannot take a payment back. If you are not sure about an earlier payment, look at
+          "Recent payments" first.
+        </p>
+        <!-- The second click of a double click on "Continue" can land here. It confirms nothing. -->
+        <div class="buttons">
+          <button matButton="filled" type="button" (click)="$event.detail < 2 && send()">
+            Send now
+          </button>
+          <button matButton type="button" (click)="go('form')">Back</button>
+        </div>
+      }
+      @case ('unclear') {
+        <app-problem-box [message]="problem()" />
+        <p>
+          "Try again" is safe: it is the same payment, and the money moves only once. If you leave
+          this page, look at "Recent payments" before you pay again.
+        </p>
+        <div class="buttons">
+          <button matButton="filled" type="button" (click)="send()">Try again</button>
+          <button matButton type="button" (click)="askToStartOver()">Start a new payment</button>
+        </div>
+      }
+      @case ('startOver') {
+        <p class="error-banner">
+          The payment above may have gone through. Look for it under "Recent payments" first. It can
+          take a moment to appear there. If you pay again, the money may move twice.
+        </p>
+        <div class="buttons">
+          <button matButton="filled" type="button" (click)="go('unclear')">Back</button>
+          <button matButton type="button" (click)="$event.detail < 2 && newPayment()">
+            Yes, start a new payment
+          </button>
+        </div>
+      }
+    }
+  }
+}

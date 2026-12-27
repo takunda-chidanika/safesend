@@ -1,0 +1,417 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FakeKeycloak } from '../../../testing/fake-keycloak';
+import { KEYCLOAK } from '../../core/keycloak';
+import { Session } from '../../core/session';
+import { tokenInterceptor } from '../../core/token-interceptor';
+import { Payments } from './payments';
+import { Account, Transfer } from './wallet';
+
+const account = (last: number, available = '9900.00'): Account => ({
+  id: `account-${last}`,
+  accountNumber: `******000${last}`,
+  balance: '10000.00',
+  reserved: '100.00',
+  available,
+  currency: 'USD',
+});
+const transfer = (id: string, change: Partial<Transfer> = {}): Transfer => ({
+  id,
+  direction: 'SENT',
+  otherAccountNumber: '******0002',
+  amount: '100.00',
+  currency: 'USD',
+  status: 'COMPLETED',
+  occurredAt: '2026-12-27T10:15:00.123456Z',
+  ...change,
+});
+
+describe('Payments', () => {
+  let server: HttpTestingController;
+  let fixture: ComponentFixture<Payments>;
+  let keycloak: FakeKeycloak;
+  const page = () => fixture.nativeElement as HTMLElement;
+  const text = () => page().textContent.replace(/\s+/g, ' ');
+
+  /** Not whenStable: it would also wait for answers that the test has not given yet. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const button = (label: string) =>
+    [...page().querySelectorAll('button')].find((item) => item.textContent.trim() === label);
+  const click = async (label: string) => {
+    const found = button(label);
+    if (!found) throw new Error(`No button "${label}" in: ${text()}`);
+    found.click();
+    await settle();
+  };
+  const input = (label: string) => {
+    const field = [...page().querySelectorAll('mat-form-field')].find((item) =>
+      item.querySelector('label')?.textContent.includes(label),
+    );
+    return field?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
+  };
+  const type = async (label: string, value: string) => {
+    const element = input(label)!;
+    element.value = value;
+    element.dispatchEvent(new Event('input'));
+    element.dispatchEvent(new Event('blur'));
+    await settle();
+  };
+  const loads = () => server.match({ method: 'GET', url: '/api/transfers' });
+  const answer = async (
+    transfers: Transfer[] = [],
+    accounts: Account[] = [account(1)],
+    hasMore = false,
+  ) => {
+    server.expectOne({ method: 'GET', url: '/api/transfers' }).flush({ transfers, hasMore });
+    await settle();
+    server.expectOne('/api/accounts').flush({ accounts });
+    await settle();
+  };
+  const posts = () => server.match({ method: 'POST', url: '/api/transfers' });
+  const onlyPost = (): TestRequest => {
+    const all = posts();
+    expect(all).toHaveLength(1);
+    return all[0];
+  };
+  const key = (post: TestRequest) => post.request.headers.get('Idempotency-Key');
+  const refuse = async (post: TestRequest, status: number, detail = 'Use the key') => {
+    if (status) post.flush({ detail }, { status, statusText: 'x' });
+    else post.error(new ProgressEvent('error'));
+    await settle();
+  };
+  const fillIn = async (amount = '100.5', recipient = '1000000002') => {
+    await type('Recipient', recipient);
+    await type('Amount', amount);
+    await click('Continue');
+  };
+
+  beforeEach(async () => {
+    keycloak = new FakeKeycloak().loggedInAs('customer');
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([tokenInterceptor])),
+        provideHttpClientTesting(),
+        { provide: KEYCLOAK, useFactory: () => keycloak.asKeycloak() },
+      ],
+    });
+    server = TestBed.inject(HttpTestingController);
+    await TestBed.inject(Session).start();
+    fixture = TestBed.createComponent(Payments);
+    await settle();
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  describe('sending', () => {
+    beforeEach(() => answer());
+
+    it('sends nothing before the confirmation, which names amount and recipient', async () => {
+      await type('Recipient', '1000000002');
+      await type('Amount', '1000.5');
+      expect(text()).toContain('Will be sent: 1,000.50 USD');
+      await click('Continue');
+
+      expect(text()).toContain('1,000.50 USD to the account ending in 0002');
+      expect(text()).toContain('from your account ending in 0001');
+      expect(document.activeElement?.textContent).toBe('Check your payment');
+      expect(posts()).toHaveLength(0);
+
+      await click('Send now');
+      const post = onlyPost();
+      expect(post.request.body).toEqual({
+        senderAccountId: 'account-1',
+        recipientAccountNumber: '1000000002',
+        amount: '1000.50',
+        currency: 'USD',
+      });
+      expect(key(post)).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    });
+
+    it('goes back to the filled-in form', async () => {
+      await fillIn();
+      await click('Back');
+      expect(input('Recipient')?.value).toBe('1000000002');
+      expect(input('Amount')?.value).toBe('100.5');
+      expect(posts()).toHaveLength(0);
+    });
+
+    it('shows a mistake beside its field and goes there', async () => {
+      await fillIn('1.005', '123');
+      const errors = [...page().querySelectorAll('mat-error')].map((item) => item.textContent.trim());
+      expect(errors).toEqual([
+        'Enter an account number with 10 digits.',
+        'Enter only digits, and a point for cents, such as 100.50.',
+      ]);
+      expect(document.activeElement).toBe(input('Recipient'));
+      expect(input('Recipient')?.getAttribute('aria-describedby')).toBe(
+        page().querySelector('mat-error')?.id,
+      );
+      expect(button('Send now')).toBeUndefined();
+    });
+
+    it('makes one request from several clicks', async () => {
+      await fillIn();
+      const send = button('Send now')!;
+      send.click();
+      send.click();
+      await settle();
+      send.click();
+      await settle();
+      onlyPost();
+      expect(button('Send now')).toBeUndefined();
+      expect(button('Continue')).toBeUndefined();
+      expect(text()).toContain('Leaving this page may not stop the payment');
+    });
+
+    it('does not take the second click of a double click as the confirmation', async () => {
+      await fillIn();
+      button('Send now')!.dispatchEvent(new MouseEvent('click', { detail: 2 }));
+      await settle();
+      expect(posts()).toHaveLength(0);
+    });
+
+    it('empties the form after success, refreshes, and uses a new key next time', async () => {
+      await fillIn();
+      await click('Send now');
+      const first = onlyPost();
+      first.flush({}, { status: 202, statusText: 'Accepted' });
+      await settle();
+
+      expect(text()).toContain('accepted your payment of 100.50 USD to the account ending in 0002');
+      expect(input('Recipient')?.value).toBe('');
+      expect(page().querySelector('mat-error')).toBeNull();
+      await answer([transfer('t1', { status: 'PENDING' })]);
+
+      await fillIn();
+      expect(text()).not.toContain('accepted your payment');
+      await click('Send now');
+      expect(key(onlyPost())).not.toBe(key(first));
+    });
+
+    it.each([
+      [400, 'The request is not valid'],
+      [404, 'Account not found'],
+      [409, 'This key was used for a different payment'],
+      [422, 'Not enough money available'],
+    ])('shows the refusal %i and uses a new key next time', async (status, detail) => {
+      await fillIn();
+      await click('Send now');
+      const first = onlyPost();
+      await refuse(first, status, detail);
+
+      expect(page().querySelector('[role=alert]')?.textContent).toBe(
+        `This payment was not made. ${detail}.`,
+      );
+      expect(input('Amount')?.value).toBe('100.5');
+      await click('Continue');
+      await click('Send now');
+      expect(key(onlyPost())).not.toBe(key(first));
+    });
+
+    it.each([0, 401, 403, 408, 429, 500, 502, 503, 504])(
+      'keeps the same payment and key after the unclear result %i',
+      async (status) => {
+        await fillIn();
+        await click('Send now');
+        const first = onlyPost();
+        await refuse(first, status);
+
+        expect(document.activeElement?.textContent).toContain('We do not know');
+        expect(text()).not.toContain(status >= 429 ? 'Use the key' : 'was not made');
+        // Locked: nothing to correct, and only these two ways on.
+        expect(page().querySelector('app-send-money input')).toBeNull();
+        expect(button('Start a new payment')).toBeDefined();
+
+        if (status === 401) return; // The login has ended, and the page goes away.
+        await click('Try again');
+        const second = onlyPost();
+        expect(key(second)).toBe(key(first));
+        expect(second.request.serializeBody()).toBe(first.request.serializeBody());
+        await refuse(second, 504);
+        await click('Try again');
+        expect(key(onlyPost())).toBe(key(first));
+      },
+    );
+
+    it('treats an accepted answer that broke off as unclear', async () => {
+      await fillIn();
+      await click('Send now');
+      const first = onlyPost();
+      // What HttpClient reports when it cannot read the body.
+      first.error(new ProgressEvent('error'), { status: 202, statusText: 'Accepted' });
+      await settle();
+      await click('Try again');
+      expect(key(onlyPost())).toBe(key(first));
+    });
+
+    it('keeps the key when the login could not be renewed', async () => {
+      await fillIn();
+      keycloak.updateToken.mockRejectedValueOnce(new Error('offline'));
+      keycloak.isTokenExpired.mockReturnValueOnce(true);
+      const uuid = vi.spyOn(crypto, 'randomUUID');
+      await click('Send now');
+      expect(posts()).toHaveLength(0);
+      expect(text()).toContain('The login could not be renewed');
+      await click('Try again');
+      expect(key(onlyPost())).toBeTruthy();
+      expect(uuid).not.toHaveBeenCalled();
+    });
+
+    it('warns before a new payment, refreshes the list, and only then uses a new key', async () => {
+      await fillIn();
+      await click('Send now');
+      const first = onlyPost();
+      await refuse(first, 0);
+      await answer();
+
+      await click('Start a new payment');
+      expect(text()).toContain('may have gone through');
+      expect(text()).toContain('the money may move twice');
+      expect(loads()).toHaveLength(1);
+
+      await click('Back');
+      await click('Try again');
+      const second = onlyPost();
+      expect(key(second)).toBe(key(first));
+      await refuse(second, 0);
+
+      await click('Start a new payment');
+      await click('Yes, start a new payment');
+      expect(input('Recipient')?.value).toBe('');
+      expect(input('Amount')?.value).toBe('');
+      await fillIn();
+      await click('Send now');
+      expect(key(onlyPost())).not.toBe(key(first));
+    });
+
+    it('keeps an unclear payment when an update fails or brings other accounts', async () => {
+      await fillIn();
+      await click('Send now');
+      const first = onlyPost();
+      await refuse(first, 500);
+      await answer([], []);
+      await click('Try again');
+      const second = onlyPost();
+      expect(key(second)).toBe(key(first));
+      expect(second.request.body).toEqual(first.request.body);
+    });
+
+    it('writes nothing into browser storage', async () => {
+      await fillIn();
+      await click('Send now');
+      await refuse(onlyPost(), 0);
+      expect(localStorage.length + sessionStorage.length).toBe(0);
+    });
+  });
+
+  describe('showing', () => {
+    it('loads first, then shows the money as the wallet wrote it', async () => {
+      expect(page().querySelector('[role=status]')?.textContent).toContain('Loading');
+      await answer([], [{ ...account(1), balance: '9999999999999.99' }]);
+      expect(text()).toContain('Available9,900.00 USD');
+      expect(text()).toContain('Reserved for open payments100.00 USD');
+      expect(text()).toContain('Balance9,999,999,999,999.99 USD');
+      expect(text()).toContain('No payments yet.');
+      expect(input('From')).toBeUndefined();
+    });
+
+    it('lets a customer with several accounts choose', async () => {
+      await answer([], [account(1), account(3)]);
+      await fillIn();
+      expect(page().querySelector('mat-error')?.textContent).toContain('Choose an account');
+      const choice = input('From')!;
+      choice.value = 'account-3';
+      choice.dispatchEvent(new Event('input'));
+      choice.dispatchEvent(new Event('change'));
+      await settle();
+      await click('Continue');
+      expect(text()).toContain('from your account ending in 0003');
+      await click('Send now');
+      expect(onlyPost().request.body).toMatchObject({ senderAccountId: 'account-3' });
+    });
+
+    it('says when there is no account', async () => {
+      await answer([], []);
+      expect(text()).toContain('You have no account yet');
+      expect(button('Continue')).toBeUndefined();
+    });
+
+    it('describes each payment in words, and says when there are more', async () => {
+      await answer(
+        [
+          transfer('t4', { status: 'PENDING' }),
+          transfer('t3', { status: 'IN_REVIEW' }),
+          transfer('t2', { status: 'REJECTED' }),
+          transfer('t1', { direction: 'RECEIVED', otherAccountNumber: '******0007' }),
+        ],
+        undefined,
+        true,
+      );
+      const rows = [...page().querySelectorAll('li')].map((item) =>
+        item.textContent.replace(/\s+/g, ' ').trim(),
+      );
+      expect(rows[0]).toMatch(/^Sent to account ending in 0002 100.00 USDBeing processedDec 27, 2026/);
+      expect(rows[1]).toContain('Being checked by a person. The money is reserved');
+      expect(rows[2]).toContain('Not completed. The money is available again');
+      expect(rows[3]).toContain('Received from account ending in 0007');
+      expect(rows[3]).toContain('Completed');
+      expect(text()).toContain('There are more. Only the newest 4 are shown.');
+    });
+
+    it('announces only changes, and each one once', async () => {
+      const news = () =>
+        page().querySelector('app-recent-payments [role=status]')?.textContent.replace(/\s+/g, ' ');
+      const update = async (...transfers: Transfer[]) => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        await answer(transfers);
+      };
+
+
+      await answer([transfer('t1', { status: 'IN_REVIEW' })]);
+      expect(news()).toBe('');
+      await update(transfer('t1', { status: 'IN_REVIEW' }), transfer('t2', { status: 'PENDING' }));
+      expect(news()).toBe('');
+      await update(transfer('t1'), transfer('t2', { status: 'PENDING' }));
+      expect(news()?.trim()).toBe('100.00 USD to the account ending in 0002: Completed.');
+
+      const node = page().querySelector('app-recent-payments [role=status] p');
+      await update(transfer('t1'), transfer('t2', { status: 'PENDING' }));
+      expect(page().querySelector('app-recent-payments [role=status] p')).toBe(node);
+
+      await update(transfer('t1'), transfer('t2'), transfer('t3', { amount: '5.00', direction: 'RECEIVED' }));
+      expect(news()).toContain('5.00 USD from the account');
+    });
+
+    it('offers to try again if the first load fails', async () => {
+      loads()[0].error(new ProgressEvent('error'));
+      await settle();
+      expect(page().querySelector('[role=alert]')?.textContent).toContain('No connection');
+      await click('Try again');
+      expect(document.activeElement?.tagName).toBe('H1');
+      await answer();
+      expect(page().querySelector('[role=alert]')).toBeNull();
+      expect(text()).toContain('Available');
+    });
+
+    it('keeps the old data and the form when an update fails', async () => {
+      await answer([transfer('t1')]);
+      await type('Amount', '12');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      loads()[0].flush(null, { status: 503, statusText: 'x' });
+      await settle();
+      expect(page().querySelector('[role=alert]')?.textContent).toContain('may be out of date');
+      expect(page().querySelectorAll('li')).toHaveLength(1);
+      expect(input('Amount')?.value).toBe('12');
+      await click('Try again');
+      await answer([transfer('t1')]);
+      expect(page().querySelector('[role=alert]')).toBeNull();
+    });
+  });
+});
