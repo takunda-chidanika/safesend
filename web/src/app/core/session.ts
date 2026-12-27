@@ -12,10 +12,15 @@ export class LoginEnded extends Error {
   }
 }
 
+/** A call was not sent, because the token has expired and could not be refreshed. */
+export class LoginNotRenewed extends Error {
+  constructor() {
+    super('The login could not be renewed. Try again in a moment.');
+  }
+}
+
 /** Refresh a token that has less than this many seconds left. */
 const MIN_VALIDITY = 30;
-/** The timer runs a little later than that, so it always finds a token to refresh. */
-const REFRESH_BEFORE_EXPIRY = 20;
 /** The token came straight from typing the password if it is at most this many seconds younger. */
 const JUST_LOGGED_IN = 60;
 
@@ -33,7 +38,6 @@ export class Session {
   private readonly claims = signal<KeycloakTokenParsed | undefined>(undefined);
   private readonly leavingPage = signal(false);
   private readonly message = signal<string | undefined>(undefined);
-  private refreshTimer?: ReturnType<typeof setTimeout>;
 
   readonly loggedIn = computed(() => this.claims() !== undefined);
   /** Empty for a person with both roles or none, because the services refuse both. */
@@ -60,23 +64,28 @@ export class Session {
         logoutMethod: 'POST',
         redirectUri: this.redirectUri,
       });
-      this.readToken();
+      this.claims.set(this.keycloak.tokenParsed);
     } catch {
       await this.forget();
       this.message.set('The login did not work. Try again in a moment.');
     }
   }
 
-  /** A token that is still valid for a while. keycloak-js sends only one refresh at a time. */
+  /**
+   * The token for one call, refreshed first if needed. There is no timer, so that Keycloak's idle limit
+   * works. keycloak-js sends only one refresh at a time.
+   */
   async token(): Promise<string> {
     if (this.loggedIn() && !this.leaving()) {
       try {
         const refreshed = await this.keycloak.updateToken(MIN_VALIDITY);
-        if (refreshed && !this.leaving()) this.readToken();
-        if (this.keycloak.token && !this.leaving()) return this.keycloak.token;
-      } catch {
-        // The refresh failed, so the login is over.
+        if (refreshed && this.loggedIn()) this.claims.set(this.keycloak.tokenParsed);
+      } catch (error) {
+        // Any other failure passes. Leaving the page for it would lose what the person is doing.
+        if (isRefused(error)) await this.forget();
+        else if (this.loggedIn() && this.keycloak.isTokenExpired()) throw new LoginNotRenewed();
       }
+      if (this.loggedIn() && !this.leaving() && this.keycloak.token) return this.keycloak.token;
     }
     // Also drops a token that arrived while the person was logging out.
     await this.forget();
@@ -125,19 +134,7 @@ export class Session {
     }
   }
 
-  private readToken(): void {
-    const claims = this.keycloak.tokenParsed;
-    this.claims.set(claims);
-    clearTimeout(this.refreshTimer);
-    if (!claims?.exp) return;
-    const secondsLeft = claims.exp - Date.now() / 1000 + (this.keycloak.timeSkew ?? 0);
-    // Never more often than every 10 seconds, also when Keycloak's session is about to end.
-    const wait = Math.max(secondsLeft - REFRESH_BEFORE_EXPIRY, 10);
-    this.refreshTimer = setTimeout(() => void this.token().catch(() => undefined), wait * 1000);
-  }
-
   private async forget(): Promise<void> {
-    clearTimeout(this.refreshTimer);
     this.claims.set(undefined);
     await this.keycloak.clearToken();
   }
@@ -147,4 +144,10 @@ export class Session {
     this.message.set(message);
     await this.router.navigateByUrl('/');
   }
+}
+
+/** Keycloak answers 400 when a refresh token no longer counts. keycloak-js then clears the tokens too. */
+function isRefused(error: unknown): boolean {
+  const { response } = (error ?? {}) as { response?: Response };
+  return response?.status === 400;
 }

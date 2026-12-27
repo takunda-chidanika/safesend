@@ -17,12 +17,12 @@ export class FakeKeycloak {
   token?: string;
   tokenParsed?: KeycloakTokenParsed;
   idToken?: string;
-  timeSkew = 0;
 
   readonly init = vi.fn(async () => this.token !== undefined);
   // Like the real one: the browser leaves the page, so the promise never ends.
   readonly login = vi.fn((_options?: object) => new Promise<void>(() => undefined));
   readonly logout = vi.fn(async (_options?: object) => undefined);
+  readonly isTokenExpired = vi.fn(() => false);
   readonly updateToken = vi.fn(async (_minValidity: number) => false);
   readonly clearToken = vi.fn(async () => {
     this.token = this.tokenParsed = this.idToken = undefined;

@@ -1,6 +1,6 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { readableProblem } from './problem';
-import { LoginEnded } from './session';
+import { LoginEnded, LoginNotRenewed } from './session';
 
 const answer = (status: number, error: unknown = null, headers = {}) =>
   new HttpErrorResponse({ status, error, headers: new HttpHeaders(headers) });
@@ -45,6 +45,12 @@ describe('readableProblem', () => {
       expect(readableProblem(error)).toBe('Something went wrong. Try again in a moment.');
     },
   );
+
+  it('says to try again when the login could not be renewed', () => {
+    expect(readableProblem(new LoginNotRenewed())).toBe(
+      'The login could not be renewed. Try again in a moment.',
+    );
+  });
 
   it('explains an ended login', () => {
     expect(readableProblem(new LoginEnded())).toBe('Your login has ended. Log in again.');

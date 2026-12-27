@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { LoginEnded } from './session';
+import { LoginEnded, LoginNotRenewed } from './session';
 
 const UNKNOWN = 'Something went wrong. Try again in a moment.';
 const NO_ANSWER =
@@ -8,7 +8,7 @@ const NO_ANSWER =
 
 /** Turns any error of a call into one or two sentences that say what to do. */
 export function readableProblem(error: unknown): string {
-  if (error instanceof LoginEnded) return error.message;
+  if (error instanceof LoginEnded || error instanceof LoginNotRenewed) return error.message;
   if (!(error instanceof HttpErrorResponse)) return UNKNOWN;
 
   // From 500 on, and for 401 and 429, the API's own text is meant for programs.

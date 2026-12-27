@@ -74,38 +74,20 @@ describe('Session', () => {
     expect(keycloak.login).not.toHaveBeenCalled();
   });
 
-  it('refreshes the token shortly before it expires, without any call', async () => {
+  it('never refreshes without a call, so that an unattended login can end', async () => {
     keycloak.loggedInAs('customer');
     await session.start();
-    keycloak.updateToken.mockImplementation(async () => {
-      keycloak.tokenParsed = claimsFor('customer');
-      return true;
-    });
 
-    await vi.advanceTimersByTimeAsync(279_000);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+
     expect(keycloak.updateToken).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(keycloak.updateToken).toHaveBeenCalledExactlyOnceWith(30);
-
-    // And the new one again.
-    await vi.advanceTimersByTimeAsync(281_000);
-    expect(keycloak.updateToken).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('allows for a clock that differs from the server', async () => {
-    keycloak.loggedInAs('customer');
-    // This computer is 100 seconds behind, so the token seems to last longer than it does.
-    keycloak.timeSkew = -100;
-    await session.start();
-
-    await vi.advanceTimersByTimeAsync(181_000);
-    expect(keycloak.updateToken).toHaveBeenCalledOnce();
-  });
-
-  it('goes to the login and keeps nothing when the refresh fails', async () => {
+  it('goes to the login and keeps nothing when Keycloak refuses the refresh', async () => {
     keycloak.loggedInAs('customer');
     await session.start();
-    keycloak.updateToken.mockRejectedValue(new Error('refused'));
+    keycloak.updateToken.mockRejectedValue({ response: { status: 400 } });
 
     await expect(session.token()).rejects.toThrow('login has ended');
 
@@ -118,10 +100,9 @@ describe('Session', () => {
   it('goes to the login only once when several calls fail together', async () => {
     keycloak.loggedInAs('customer');
     await session.start();
-    keycloak.updateToken.mockRejectedValue(new Error('refused'));
+    keycloak.updateToken.mockRejectedValue({ response: { status: 400 } });
 
     await Promise.allSettled([session.token(), session.token(), session.refused()]);
-    await vi.advanceTimersByTimeAsync(600_000);
 
     expect(keycloak.login).toHaveBeenCalledOnce();
   });
@@ -150,8 +131,6 @@ describe('Session', () => {
     expect(idTokenAtLogout).toBe('id-1');
     expect(keycloak.token).toBeUndefined();
     expect(session.loggedIn()).toBe(false);
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(keycloak.updateToken).not.toHaveBeenCalled();
   });
 
   it('drops a token that arrives after the logout', async () => {
