@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.safesend.wallet.WalletTest;
 import com.safesend.wallet.domain.FraudDecision;
 import com.safesend.wallet.domain.Money;
+import com.safesend.wallet.dto.ListedTransferResponse;
+import com.safesend.wallet.dto.TransferListResponse;
 import com.safesend.wallet.enums.Decision;
 import com.safesend.wallet.service.SettlementService;
+import com.safesend.wallet.service.TransferService;
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.time.Instant;
@@ -22,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /** The accounts and the recent payments of the customer who is logged in. */
@@ -33,6 +37,12 @@ class OwnListsTest extends WalletTest {
 
     @Autowired
     private SettlementService settlements;
+
+    @Autowired
+    private TransferService transfers;
+
+    @Autowired
+    private TransactionTemplate transaction;
 
     private TestAccount mine;
     private TestAccount mySecond;
@@ -232,6 +242,17 @@ class OwnListsTest extends WalletTest {
         }
     }
 
+    /** More than the limit of each half, so that each half has to order them by ID itself. */
+    @Test
+    void picksTheHighestIdsOfManyPaymentsSentAtTheSameMoment() {
+        assertHighestIdsAreListed(mine, other);
+    }
+
+    @Test
+    void picksTheHighestIdsOfManyPaymentsReceivedAtTheSameMoment() {
+        assertHighestIdsAreListed(other, mine);
+    }
+
     @Test
     void aPaymentBetweenTwoOwnAccountsAppearsInBothDirections() {
         UUID id = insert(mine, mySecond, "IN_REVIEW", NOON);
@@ -340,6 +361,28 @@ class OwnListsTest extends WalletTest {
 
     private String time(String query, UUID id) {
         return db.sql(query).param(id).query(OffsetDateTime.class).single().toInstant().toString();
+    }
+
+    /**
+     * The indexes end in the ID, so reading them backwards gives the right order even if the query forgets to ask for
+     * it. Without them, only the query itself can put the IDs in order. The settings do not change a plan that
+     * PostgreSQL already keeps for this query, so it has to make a new one.
+     */
+    private void assertHighestIdsAreListed(TestAccount sender, TestAccount recipient) {
+        List<UUID> highestFirst = IntStream.range(0, 30).mapToObj(i -> insert(sender, recipient, "COMPLETED", NOON))
+                .sorted(Comparator.comparing(UUID::toString).reversed()).toList();
+
+        TransferListResponse answer = transaction.execute(status -> {
+            db.sql("SET LOCAL plan_cache_mode = force_custom_plan").update();
+            db.sql("SET LOCAL enable_indexscan = off").update();
+            db.sql("SET LOCAL enable_indexonlyscan = off").update();
+            return transfers.listNewest(customer);
+        });
+
+        assertThat(answer.transfers()).extracting(ListedTransferResponse::id)
+                .containsExactlyElementsOf(highestFirst.subList(0, 20));
+        assertThat(answer.hasMore()).isTrue();
+        assertList(ok(get(TRANSFERS)), highestFirst.subList(0, 20), true);
     }
 
     private static void assertList(JsonNode answer, List<UUID> expected, boolean hasMore) {
