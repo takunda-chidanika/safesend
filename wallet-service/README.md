@@ -11,7 +11,9 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 | Call | Success | Errors |
 |---|---|---|
 | `POST /api/transfers` with an `Idempotency-Key` header | `202` and the transfer | `400`, `401`, `403`, `404`, `409`, `422`, `503` |
+| `GET /api/transfers` | `200` with the newest 20 payments, and `hasMore` | `400`, `401`, `403`, `503` |
 | `GET /api/transfers/{id}` | `200` | `400`, `401`, `403`, `404`, `503` |
+| `GET /api/accounts` | `200` with every own account, ordered by number | `400`, `401`, `403`, `503` |
 | `GET /api/accounts/{id}` | `200` with balance, reserved and available | `400`, `401`, `403`, `404`, `503` |
 
 ```json
@@ -21,6 +23,9 @@ Owns the money. It accepts a payment by reserving the amount, saves the transfer
 - `API-Version: 1` chooses the version. Without the header it is 1, and an unknown version gets `400`. A breaking change becomes version 2 beside version 1.
 - The key is 1 to 64 letters, digits, `-` or `_`. The same key with the same details returns the first transfer. A refused payment does not use up its key.
 - Amounts are text with two decimals. A JSON number is refused.
+- The list of payments shows sent ones in every status, and received ones only once they are `COMPLETED`. Otherwise a recipient would learn that a payment is being checked, or was refused. `hasMore` does not count hidden ones either.
+- `direction` is `SENT` or `RECEIVED`, and `accountId` is the customer's own account. A payment between two accounts of one customer appears twice, once in each direction.
+- The newest payment is the one requested last, not the one completed last. Payments of the same moment are ordered by ID.
 - After a `500`, a `503` or a timeout, send the same request with the same key.
 
 Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-docs`. The load balancer does not open them, so on Linux open the container's own address:
@@ -112,7 +117,7 @@ Every payment request adds one row to `audit_log`: accepted, replayed or refused
 - Using or reading someone else's account or transfer is recorded as `NOT_OWNER`, and a missing role as `WRONG_ROLE`.
 - A decision and its row are saved together. One that is still being retried is only in the technical log, because nothing has been done yet.
 - An event that was set aside has the actor `wallet-service`, the action `READ_EVENT`, the outcome `REFUSED`, the reason and its position. `entity_id` is calculated from the position, because the event may have no readable ID.
-- Not in it: malformed input and requests without a valid token, which go to the technical log, and reads that are allowed or find nothing, because the screen polls them.
+- Not in it: malformed input and requests without a valid token, which go to the technical log, and reads that are allowed, find nothing or list what is your own, because the screen polls them.
 - Triggers refuse changes to `audit_log` and `ledger_entries`. They stop mistakes, not an attacker with the wallet's password: `wallet_user` owns the tables, so it could remove the triggers.
 
 ## Build and run

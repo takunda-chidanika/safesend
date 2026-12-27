@@ -1,6 +1,8 @@
 package com.safesend.wallet.controller;
 
+import com.safesend.wallet.dto.AccountListResponse;
 import com.safesend.wallet.dto.AccountResponse;
+import com.safesend.wallet.dto.TransferListResponse;
 import com.safesend.wallet.dto.TransferRequest;
 import com.safesend.wallet.dto.TransferResponse;
 import com.safesend.wallet.service.AccountService;
@@ -34,8 +36,6 @@ import org.springframework.web.server.ResponseStatusException;
         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
 @ApiResponse(responseCode = "403", description = "The role customer is missing", content = @Content(
         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
-@ApiResponse(responseCode = "404", description = "Not found, or it belongs to someone else", content = @Content(
-        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
 @ApiResponse(responseCode = "500", description = "Something went wrong, a retry with the same key is safe", content =
         @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
 @ApiResponse(responseCode = "503", description = "The token cannot be checked right now", content = @Content(
@@ -52,6 +52,8 @@ class WalletController {
         this.accounts = accounts;
     }
 
+    @ApiResponse(responseCode = "404", description = "Not found, or it belongs to someone else", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "409", description = "The key was used for a different payment", content = @Content(
             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "422", description = "Not enough money, or the same account twice", content = @Content(
@@ -66,11 +68,27 @@ class WalletController {
     }
 
     @ResponseStatus(HttpStatus.OK)
+    @GetMapping("/transfers")
+    TransferListResponse newestTransfers(@AuthenticationPrincipal Jwt user) {
+        return transfers.listNewest(id(user));
+    }
+
+    @ApiResponse(responseCode = "404", description = "Not found, or it belongs to someone else", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+    @ResponseStatus(HttpStatus.OK)
     @GetMapping("/transfers/{id}")
     TransferResponse transfer(@AuthenticationPrincipal Jwt user, @PathVariable UUID id) {
         return transfers.find(id(user), id).orElseThrow(() -> notFound("Transfer not found"));
     }
 
+    @ResponseStatus(HttpStatus.OK)
+    @GetMapping("/accounts")
+    AccountListResponse ownAccounts(@AuthenticationPrincipal Jwt user) {
+        return accounts.list(id(user));
+    }
+
+    @ApiResponse(responseCode = "404", description = "Not found, or it belongs to someone else", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
     @ResponseStatus(HttpStatus.OK)
     @GetMapping("/accounts/{id}")
     AccountResponse account(@AuthenticationPrincipal Jwt user, @PathVariable UUID id) {

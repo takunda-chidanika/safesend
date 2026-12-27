@@ -2,19 +2,23 @@ package com.safesend.wallet.service.impl;
 
 import com.safesend.wallet.domain.Account;
 import com.safesend.wallet.domain.AuditEntry;
+import com.safesend.wallet.domain.ListedTransfer;
 import com.safesend.wallet.domain.Transfer;
 import com.safesend.wallet.domain.TransferRefused;
+import com.safesend.wallet.dto.TransferListResponse;
 import com.safesend.wallet.dto.TransferRequest;
 import com.safesend.wallet.dto.TransferResponse;
 import com.safesend.wallet.enums.AuditOutcome;
 import com.safesend.wallet.enums.RefusalReason;
 import com.safesend.wallet.repository.AccountRepository;
 import com.safesend.wallet.repository.AuditLogRepository;
+import com.safesend.wallet.repository.ListedTransferRepository;
 import com.safesend.wallet.repository.OutboxRepository;
 import com.safesend.wallet.repository.TransferRepository;
 import com.safesend.wallet.service.TransferService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -27,6 +31,7 @@ class TransferServiceImpl implements TransferService {
 
     private static final String REQUEST = "REQUEST_TRANSFER";
     private static final String READ = "READ_TRANSFER";
+    private static final int LIST_SIZE = 20;
     private static final Logger log = LoggerFactory.getLogger(TransferServiceImpl.class);
 
     private record Result(Transfer transfer, AuditOutcome outcome) { }
@@ -34,14 +39,16 @@ class TransferServiceImpl implements TransferService {
     private final TransactionOperations transaction;
     private final AccountRepository accounts;
     private final TransferRepository transfers;
+    private final ListedTransferRepository listedTransfers;
     private final OutboxRepository outbox;
     private final AuditLogRepository auditLog;
 
     TransferServiceImpl(TransactionOperations transaction, AccountRepository accounts, TransferRepository transfers,
-            OutboxRepository outbox, AuditLogRepository auditLog) {
+            ListedTransferRepository listedTransfers, OutboxRepository outbox, AuditLogRepository auditLog) {
         this.transaction = transaction;
         this.accounts = accounts;
         this.transfers = transfers;
+        this.listedTransfers = listedTransfers;
         this.outbox = outbox;
         this.auditLog = auditLog;
     }
@@ -54,6 +61,13 @@ class TransferServiceImpl implements TransferService {
         }
         return own.map(transfer -> TransferResponse.of(transfer,
                 accounts.find(transfer.recipientAccountId()).orElseThrow().number()));
+    }
+
+    /** Reads one more than it shows, which answers whether there are more without counting them all. */
+    @Override
+    public TransferListResponse listNewest(UUID userId) {
+        List<ListedTransfer> newest = listedTransfers.findNewest(userId, LIST_SIZE + 1);
+        return TransferListResponse.of(newest.stream().limit(LIST_SIZE).toList(), newest.size() > LIST_SIZE);
     }
 
     /** Not @Transactional: a refusal is recorded after the rollback, so that its audit entry survives. */

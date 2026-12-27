@@ -243,7 +243,9 @@ class LoginTest extends WalletTest {
         assertThat(auditedFor(customer)).containsExactly(
                 new Audit(customer.toString(), "REQUEST_TRANSFER", "USER", customer, "REFUSED", "WRONG_ROLE"),
                 new Audit(customer.toString(), "READ_TRANSFER", "USER", customer, "REFUSED", "WRONG_ROLE"),
-                new Audit(customer.toString(), "READ_ACCOUNT", "USER", customer, "REFUSED", "WRONG_ROLE"));
+                new Audit(customer.toString(), "READ_ACCOUNT", "USER", customer, "REFUSED", "WRONG_ROLE"),
+                new Audit(customer.toString(), "LIST_TRANSFERS", "USER", customer, "REFUSED", "WRONG_ROLE"),
+                new Audit(customer.toString(), "LIST_ACCOUNTS", "USER", customer, "REFUSED", "WRONG_ROLE"));
         assertThat(output.getAll()).doesNotContain(token);
         assertOnlyTheFirstPayment();
     }
@@ -299,7 +301,9 @@ class LoginTest extends WalletTest {
                         .header("Idempotency-Key", newKey())
                         .POST(BodyPublishers.ofString(body(sender.id(), recipient.number(), "20.00"))),
                 HttpRequest.newBuilder(uri("/api/transfers/" + transfer)),
-                HttpRequest.newBuilder(uri("/api/accounts/" + sender.id())));
+                HttpRequest.newBuilder(uri("/api/accounts/" + sender.id())),
+                HttpRequest.newBuilder(uri("/api/transfers")),
+                HttpRequest.newBuilder(uri("/api/accounts")));
     }
 
     private void assertOnlyTheFirstPayment() {
