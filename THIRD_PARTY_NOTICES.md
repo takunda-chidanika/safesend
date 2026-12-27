@@ -15,9 +15,17 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Keycloak | Apache 2.0 | Yes, 26.8.4 |
 | PostgreSQL | PostgreSQL Licence | No |
 | NGINX. The official Alpine image also holds Alpine packages under their own licences, some of them GPL | BSD 2-Clause | Yes, 1.30.9 |
-| Angular | MIT | No |
-| Angular Material and CDK | MIT | No |
-| Roboto font | SIL Open Font License 1.1 | No |
+| Angular (web app) | MIT | Yes, 22.3.4 |
+| Angular CLI and build tools (web build only) | MIT | Yes, 22.3.2 |
+| Angular Material and CDK (web app) | MIT | Yes, 22.3.5 |
+| keycloak-js, RxJS (web app) | Apache 2.0 | Yes, 26.2.5 and 7.8.2 |
+| tslib (web app) | 0BSD | Yes, 2.9.1 |
+| Roboto font, from `@fontsource/roboto` (web app) | SIL Open Font License 1.1 | Yes, 6.0.1 |
+| Vitest, jsdom (web tests only) | MIT | Yes, 5.1.2 and 31.3.0 |
+| TypeScript (web build only) | Apache 2.0 | Yes, 6.0.3 |
+| Lightning CSS (web build only) | MPL 2.0 | Yes, 1.33.0 |
+| caniuse-lite, browser data (web build only) | CC BY 4.0 | Yes, 1.0.30001835 |
+| Other libraries the web build and tests bring. None of them is under GPL, AGPL, SSPL or a source available licence | MIT, ISC, Apache 2.0, BSD 2-Clause, BSD 3-Clause, Blue Oak 1.0.0 | Yes, versions in `web/package-lock.json` |
 | Angular skills for coding agents by Google (`.claude/skills/angular-developer`, `.claude/skills/angular-new-app`) | MIT | No |
 | FastAPI, with annotated-doc, annotated-types, AnyIO, h11, Pydantic, pydantic-core and typing-inspection | MIT | Yes, 0.168.5 and the versions in `fraud-service/requirements.txt` |
 | Uvicorn, Starlette, Click, idna (fraud service) | BSD 3-Clause | Yes, 0.58.0, 1.11.2, 8.5.1 and 3.22 |

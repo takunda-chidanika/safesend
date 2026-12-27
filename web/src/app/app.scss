@@ -1,0 +1,90 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  position: absolute;
+  z-index: 10;
+  margin: 8px;
+}
+
+.brand {
+  padding-left: 8px;
+  font-weight: 700;
+}
+
+.demo {
+  margin: 0;
+  padding: 4px 16px;
+  background: var(--safesend-lime);
+  color: var(--safesend-dark-navy);
+  font-weight: 500;
+  text-align: center;
+}
+
+mat-sidenav-container {
+  flex: 1;
+}
+
+mat-sidenav {
+  width: 220px;
+  border-right: 1px solid var(--safesend-mid-navy);
+
+  button {
+    margin: 0 12px 12px;
+  }
+}
+
+nav {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 24px;
+    padding: 12px;
+    border-radius: 6px;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--safesend-mid-navy);
+    }
+
+    &.active {
+      background: var(--safesend-lime);
+      color: var(--safesend-dark-navy);
+      font-weight: 700;
+    }
+  }
+}
+
+mat-sidenav-content {
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  padding: 24px 16px;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 16px;
+  background: var(--safesend-dark-navy);
+}

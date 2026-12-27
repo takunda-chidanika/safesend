@@ -3,6 +3,7 @@ package com.safesend.wallet.repository;
 import com.safesend.wallet.domain.Account;
 import com.safesend.wallet.domain.AccountNumber;
 import com.safesend.wallet.entity.AccountEntity;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
@@ -23,6 +24,11 @@ public class AccountRepository {
     /** Empty for someone else's account, as for an unknown one. */
     public Optional<Account> findOwned(UUID id, UUID ownerId) {
         return rows.findByIdAndOwnerId(id, ownerId).map(AccountEntity::toDomain);
+    }
+
+    /** Ordered by account number. */
+    public List<Account> findAllOwned(UUID ownerId) {
+        return rows.findByOwnerIdOrderByAccountNumber(ownerId).stream().map(AccountEntity::toDomain).toList();
     }
 
     public boolean exists(UUID id) {

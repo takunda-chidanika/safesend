@@ -1,0 +1,24 @@
+article {
+  padding: 8px 16px;
+  background: var(--safesend-white);
+}
+
+li {
+  margin-bottom: 8px;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 12px;
+  border: 1px solid var(--safesend-line);
+  text-align: left;
+  vertical-align: top;
+}

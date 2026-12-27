@@ -1,6 +1,7 @@
 package com.safesend.wallet.repository;
 
 import com.safesend.wallet.entity.AccountEntity;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Query;
@@ -11,6 +12,8 @@ interface AccountJpaRepository extends Repository<AccountEntity, UUID> {
     Optional<AccountEntity> findById(UUID id);
 
     Optional<AccountEntity> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    List<AccountEntity> findByOwnerIdOrderByAccountNumber(UUID ownerId);
 
     boolean existsById(UUID id);
 

@@ -21,6 +21,8 @@ public abstract class GatewayTest {
     protected static final String ISSUER_PROPERTY = "spring.security.oauth2.resourceserver.jwt.issuer-uri";
     protected static final String KEYS_PROPERTY = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri";
     protected static final String INSTANCE = "gateway-1";
+    protected static final String ACCOUNTS = "/api/accounts";
+    protected static final String TRANSFERS = "/api/transfers";
     protected static final String ACCOUNT = "/api/accounts/11111111-1111-4111-8111-111111111111";
     protected static final String TRANSFER = "/api/transfers/33333333-3333-4333-8333-333333333333";
     protected static final String CASES = "/api/cases";
