@@ -2,6 +2,7 @@
 # Proves that the databases are separate, the topics exist, the event schemas work, the load balancer never
 # sends a POST twice, and only its port is published. If Keycloak was started, also that the realm allows only
 # the intended ways to log in. If the gateways were started, also that the networks keep the parts separate.
+# If the load balancer was started, also that it runs with the current nginx.conf.
 # Needs: Docker with Compose, the stack running (docker compose up -d --wait), and internet
 # access to PyPI for the schema check. Changes nothing, so it is safe to run twice.
 # Takes about four minutes, most of it for the load balancer test, which waits for time limits.
@@ -212,7 +213,7 @@ except urllib.error.HTTPError as error: print(error.code)' "$address" < /dev/nul
   done
 fi
 
-echo "== Ports"
+echo "== Ports and the running configuration"
 port_skipped=''
 balancer=$(docker compose ps -q load-balancer)
 others=''
@@ -228,11 +229,22 @@ if [ -n "$balancer" ]; then
   ports=$(docker port "$balancer")
   [ "$ports" = '8080/tcp -> 127.0.0.1:8080' ] && echo "ok   the load balancer is published on 127.0.0.1:8080 only" \
     || { echo "FAIL the load balancer publishes: ${ports:-nothing}"; failed=1; }
+  # NGINX reads its file only when it starts, and Compose does not notice a changed file. Git replaces the file, and
+  # the container then keeps the old one. An editor may change it in place, and then only its time shows that.
+  started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$balancer")" +%s)
+  changed=$(docker compose exec -T load-balancer stat -c %Y /etc/nginx/nginx.conf < /dev/null)
+  if docker compose exec -T load-balancer cat /etc/nginx/nginx.conf < /dev/null | cmp -s - load-balancer/nginx.conf \
+    && [ -n "$started" ] && [ -n "$changed" ] && [ "$changed" -le "$started" ]; then
+    echo "ok   the load balancer runs with load-balancer/nginx.conf as it is now"
+  else
+    echo "FAIL the load balancer may run with an older load-balancer/nginx.conf. Start it again with:"
+    echo "     docker compose up -d --force-recreate --wait load-balancer"; failed=1
+  fi
 elif [ -n "$(docker compose ps -aq load-balancer)" ]; then
   echo "FAIL the load balancer exists but is not running"; failed=1
 else
-  echo "skip the load balancer was never started here, so its running port was not checked"
-  port_skipped=' The running port was NOT checked, because the load balancer was never started.'
+  echo "skip the load balancer was never started here, so its running port and configuration were not checked"
+  port_skipped=' The running port and configuration were NOT checked, because the load balancer was never started.'
 fi
 
 skipped="$login_skipped$network_skipped$port_skipped"

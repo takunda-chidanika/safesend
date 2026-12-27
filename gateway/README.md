@@ -39,9 +39,11 @@ The same holds for an analyst's decision. It needs no key: the case service reco
 - Idle connections to both services are closed after 10 seconds. The wallet closes them after 20, and a payment sent at exactly that moment would end in a `502`.
 - If a large answer breaks off after the status was already sent, the gateway cuts the connection, so half an answer never looks complete.
 
-## One service down does not stop the other
+## One service down does not stop the other in the gateway
 
 Each call has its own time limit, and each service its own connections. A call that waits for a hanging service also holds a thread. Tomcat has 200 by default, so one hanging service could use them all and block the other one too. The gateway therefore uses Java's virtual threads, which are cheap enough to have one for each waiting call.
+
+**The limit is in NGINX, in front of both gateways.** It has 512 connections, and each waiting request uses two. So about 250 requests waiting for one hanging service fill it, and then the other service and the login cannot be reached either, until the waiting ones end after at most 10 seconds.
 
 ## Login
 
