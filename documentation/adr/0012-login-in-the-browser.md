@@ -10,7 +10,7 @@
 
 - **A reload forgets the tokens.** On a page for customers or analysts, Keycloak still knows the person and logs them in again without a password.
 - **One value is stored for a moment.** Before the jump to the login page, the library puts a one-time value in local storage, and removes it on the way back. It proves that the answer belongs to this browser. It is not a token. If someone leaves the login page half way, it stays until a later login clears it.
-- **Tokens are renewed only when a call needs one.** A tab that nobody uses renews nothing, so Keycloak's idle limit works.
+- **Tokens are renewed only when a call needs one.** A tab that nobody uses renews nothing, so Keycloak's idle limit works. The payments page updates itself, for a few minutes or while a payment is open, but only until 10 minutes pass without input. Then it stops until the person returns.
 - **A short failure does not end the login.** Only a refusal by Keycloak does. Otherwise a lost connection would throw away an unfinished payment together with its idempotency key.
 - **Logging out ends every tab.** The tabs tell each other through a channel inside the browser. The message holds no token, ID or name. The same happens after a newer login in another tab, by someone else or by the same person typing the password again.
 

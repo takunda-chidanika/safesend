@@ -37,6 +37,12 @@ export interface TransferRequest {
   readonly currency: string;
 }
 
+/** Read with care, because an answer that is not the wallet's leaves the result unclear. */
+export interface SendAnswer {
+  readonly id?: unknown;
+  readonly status?: unknown;
+}
+
 /** Longer than the load balancer waits. Without it, a dead connection would leave the page waiting for minutes. */
 export const TIME_LIMIT = 40_000;
 
@@ -64,9 +70,9 @@ export class Wallet {
    * The same key with the same request never moves the money twice. A repeated key answers with the payment as it
    * is now, so its status can be any.
    */
-  send(request: TransferRequest, idempotencyKey: string): Observable<{ status?: unknown } | null> {
+  send(request: TransferRequest, idempotencyKey: string): Observable<SendAnswer | null> {
     return this.http
-      .post<{ status?: unknown } | null>('/api/transfers', request, { headers: { 'Idempotency-Key': idempotencyKey } })
+      .post<SendAnswer | null>('/api/transfers', request, { headers: { 'Idempotency-Key': idempotencyKey } })
       .pipe(timeout(TIME_LIMIT));
   }
 }

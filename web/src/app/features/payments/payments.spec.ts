@@ -14,6 +14,7 @@ import { KEYCLOAK } from '../../core/keycloak';
 import { Session } from '../../core/session';
 import { tokenInterceptor } from '../../core/token-interceptor';
 import { Payments } from './payments';
+import { Updates } from './updates';
 import { Account, Transfer } from './wallet';
 
 const account = (last: number, available = '9900.00'): Account => ({
@@ -76,6 +77,25 @@ describe('Payments', () => {
     server.expectOne('/api/accounts').flush({ accounts });
     await settle();
   };
+  /** Asks for the list, and answers. */
+  const answerNext = async (transfers: Transfer[]) => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    await answer(transfers);
+  };
+  const waiting = () => {
+    let found = false;
+    server.match((request) => {
+      found ||= request.method === 'GET';
+      return false;
+    });
+    return found;
+  };
+  const news = () =>
+    page()
+      .querySelector('app-recent-payments .cdk-visually-hidden')
+      ?.textContent.replace(/\s+/g, ' ')
+      .trim();
   const posts = () => server.match({ method: 'POST', url: '/api/transfers' });
   const onlyPost = (): TestRequest => {
     const all = posts();
@@ -253,23 +273,23 @@ describe('Payments', () => {
       expect(key(onlyPost())).toBe(key(first));
     });
 
-    it.each([
-      ['REJECTED', 'Not completed. The money is available again.'],
-      ['COMPLETED', 'Completed.'],
-      ['IN_REVIEW', 'Being checked by a person. The money is reserved.'],
-    ])('says that a repeated payment had already arrived and is %s', async (status, words) => {
-      await fillIn();
-      await click('Send now');
-      await refuse(onlyPost(), 504);
-      await click('Try again');
-      onlyPost().flush({ status }, { status: 202, statusText: 'Accepted' });
-      await settle();
-      expect(text()).toContain(
-        `Your payment of 100.50 USD to the account ending in 0002 had already arrived. ${words}`,
-      );
-      expect(text()).not.toContain('SafeSend accepted');
-      expect(input('Recipient')?.value).toBe('');
-    });
+    it.each(['REJECTED', 'COMPLETED', 'IN_REVIEW'])(
+      'says that SafeSend already had a repeated payment, without its status %s',
+      async (status) => {
+        await fillIn();
+        await click('Send now');
+        await refuse(onlyPost(), 504);
+        await click('Try again');
+        onlyPost().flush({ id: 't1', status }, { status: 202, statusText: 'Accepted' });
+        await settle();
+        const message = page().querySelector('app-send-money [role=status]')?.textContent;
+        expect(message?.replace(/\s+/g, ' ').trim()).toBe(
+          'SafeSend had already received your payment of 100.50 USD to the account ending in 0002. ' +
+            'Its status is under "Recent payments".',
+        );
+        expect(input('Recipient')?.value).toBe('');
+      },
+    );
 
     it.each([null, {}, { status: 'constructor' }, 'text'])(
       'treats an answer without a known status as unclear: %j',
@@ -317,24 +337,78 @@ describe('Payments', () => {
       expect(text()).toContain('This payment was not made. Not enough money available.');
     });
 
-    it('shows an unclear payment without a click when it appears later', async () => {
+    /** The next update by itself, 2 seconds later. */
+    const appears = async () => {
+      await vi.waitFor(() => expect(waiting()).toBe(true), 3_000);
+      await answer([transfer('t1', { status: 'PENDING' })]);
+      expect(page().querySelectorAll('li')).toHaveLength(1);
+      expect(news()).toContain('100.00 USD to the account ending in 0002: Being processed.');
+    };
+
+    it('loads the list when the confirmation opens', async () => {
       await fillIn();
+      expect(loads()).toHaveLength(1);
+    });
+
+    it('shows a slow payment without a click, also after "Yes, start a new payment"', async () => {
+      await fillIn();
+      await answer();
       await click('Send now');
       await refuse(onlyPost(), 0);
       await answer();
-      expect(text()).toContain('No payments yet.');
-
       await click('Start a new payment');
       await answer();
-      await vi.waitFor(() => server.expectOne('/api/transfers').flush({
-        transfers: [transfer('t1', { status: 'PENDING' })],
-        hasMore: false,
-      }), 3_000);
+      await click('Yes, start a new payment');
+      expect(text()).toContain('No payments yet.');
+      await appears();
+      expect(button('Continue')).toBeDefined();
+    });
+
+    it('shows a slow payment without a click after leaving the page and coming back', async () => {
+      await fillIn();
+      await answer();
+      await click('Send now');
+      await refuse(onlyPost(), 0);
+      fixture.destroy();
+      expect(loads().every((call) => call.cancelled)).toBe(true);
+      fixture = TestBed.createComponent(Payments);
       await settle();
-      server.expectOne('/api/accounts').flush({ accounts: [account(1)] });
+      await answer();
+      expect(text()).toContain('No payments yet.');
+      await appears();
+    });
+
+    it('announces an accepted payment once, also if the list was faster than the answer', async () => {
+      await fillIn();
+      await answer();
+      await click('Send now');
+      const post = onlyPost();
+      const pending = [transfer('t1', { status: 'PENDING' })];
+      document.dispatchEvent(new Event('visibilitychange'));
       await settle();
+      await answer(pending);
       expect(page().querySelectorAll('li')).toHaveLength(1);
-      expect(text()).toContain('Start a new payment?');
+      expect(news()).toBe('');
+
+      post.flush({ id: 't1', status: 'PENDING' }, { status: 202, statusText: 'Accepted' });
+      await settle();
+      await answer(pending);
+      expect(text()).toContain('SafeSend accepted your payment');
+      expect(news()).toBe('');
+      await answerNext([transfer('t1')]);
+      expect(news()).toContain('Completed.');
+    });
+
+    it('announces a payment that the list showed while its result became unclear', async () => {
+      await fillIn();
+      await answer();
+      await click('Send now');
+      const post = onlyPost();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      await answer([transfer('t1', { status: 'PENDING' })]);
+      await refuse(post, 0);
+      expect(news()).toContain('Being processed.');
     });
 
     it('does not take a double click as the wish to pay again', async () => {
@@ -497,28 +571,40 @@ describe('Payments', () => {
     });
 
     it('announces only changes, and each one once', async () => {
-      const news = () =>
-        page().querySelector('app-recent-payments [role=status]')?.textContent.replace(/\s+/g, ' ');
-      const update = async (...transfers: Transfer[]) => {
-        document.dispatchEvent(new Event('visibilitychange'));
-        await settle();
-        await answer(transfers);
-      };
-
+      const pending = transfer('t2', { status: 'PENDING' });
+      const newest = () => page().querySelector('app-recent-payments .cdk-visually-hidden p');
 
       await answer([transfer('t1', { status: 'IN_REVIEW' })]);
       expect(news()).toBe('');
-      await update(transfer('t1', { status: 'IN_REVIEW' }), transfer('t2', { status: 'PENDING' }));
-      expect(news()).toBe('');
-      await update(transfer('t1'), transfer('t2', { status: 'PENDING' }));
-      expect(news()?.trim()).toBe('100.00 USD to the account ending in 0002: Completed.');
+      // Sent somewhere else, or without a clear answer: the form did not announce it.
+      await answerNext([transfer('t1', { status: 'IN_REVIEW' }), pending]);
+      expect(news()).toBe('100.00 USD to the account ending in 0002: Being processed.');
+      await answerNext([transfer('t1'), pending]);
+      expect(news()).toBe('100.00 USD to the account ending in 0002: Completed.');
 
-      const node = page().querySelector('app-recent-payments [role=status] p');
-      await update(transfer('t1'), transfer('t2', { status: 'PENDING' }));
-      expect(page().querySelector('app-recent-payments [role=status] p')).toBe(node);
+      const node = newest();
+      await answerNext([transfer('t1'), pending]);
+      expect(newest()).toBe(node);
 
-      await update(transfer('t1'), transfer('t2'), transfer('t3', { amount: '5.00', direction: 'RECEIVED' }));
+      await answerNext([
+        transfer('t1'),
+        transfer('t2'),
+        transfer('t3', { amount: '5.00', direction: 'RECEIVED' }),
+      ]);
       expect(news()).toContain('5.00 USD from the account');
+    });
+
+    it('says next to the time when updates have stopped', async () => {
+      const note = () => page().querySelector('.loaded [role=status]')?.textContent.trim();
+      await answer([transfer('t1', { status: 'IN_REVIEW' })]);
+      expect(note()).toBe('');
+      const later = Date.now() + 660_000;
+      vi.spyOn(Date, 'now').mockReturnValue(later);
+      page().querySelector('h1')!.focus();
+      fixture.debugElement.injector.get(Updates).update();
+      await settle();
+      await answer([transfer('t1', { status: 'IN_REVIEW' })]);
+      expect(note()).toContain('Updates have stopped');
     });
 
     it('offers to try again if the first load fails', async () => {

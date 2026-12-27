@@ -22,8 +22,8 @@ import { AmountPipe } from '../../shared/amount-pipe';
 import { Loading } from '../../shared/loading';
 import { ProblemBox } from '../../shared/problem-box';
 import { amountMistake, recipientMistake, toAmount } from './payment-rules';
-import { isStatus, STATUS_WORDS } from './status-words';
-import { Account, TransferRequest, TransferStatus, Wallet } from './wallet';
+import { isStatus } from './status-words';
+import { Account, TransferRequest, Wallet } from './wallet';
 
 /** One payment, from the confirmation until a clear answer. The key and the request never change. */
 interface Attempt {
@@ -70,18 +70,22 @@ export class SendMoney {
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   readonly accounts = input.required<readonly Account[]>();
-  /** A clear answer came, so the balance and the list may have changed. */
-  readonly changed = output();
-  /** If it is unclear whether the payment arrived. The person then decides by the list. */
-  readonly unclear = output<boolean>();
+  /** A payment was sent, whatever its result. */
+  readonly sent = output();
+  /** The person is about to decide by the list. */
+  readonly needsList = output();
 
   protected readonly step = signal<Step>('form');
   protected readonly title = computed(() => HEADINGS[this.step()]);
   protected readonly attempt = signal<Attempt | undefined>(undefined);
-  /** The last payment that arrived, with its status in the wallet's answer. */
-  protected readonly arrived = signal<(Attempt & { status: TransferStatus }) | undefined>(undefined);
-  protected readonly words = STATUS_WORDS;
+  /** The last payment with a clear answer. A repeated one was already there, and may be finished by now. */
+  protected readonly arrived = signal<(Attempt & { repeated: boolean }) | undefined>(undefined);
   protected readonly problem = signal('');
+
+  readonly sending = computed(() => this.step() === 'sending');
+  private readonly acceptedIds = signal<readonly unknown[]>([]);
+  /** The payments that this form has already announced to screen readers. */
+  readonly announced = this.acceptedIds.asReadonly();
 
   /** An earlier try of this payment may still be waiting in the wallet. */
   private triedUnclear = false;
@@ -135,13 +139,15 @@ export class SendMoney {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (answer) => {
-          const status = answer?.status;
-          if (isStatus(status)) {
-            this.arrived.set({ ...attempt, status });
+          if (isStatus(answer?.status)) {
+            const repeated = answer.status !== 'PENDING';
+            if (!repeated) this.acceptedIds.update((ids) => [...ids, answer.id]);
+            this.arrived.set({ ...attempt, repeated });
             this.newPayment();
           } else {
             this.lock(readableProblem(undefined));
           }
+          this.sent.emit();
         },
         error: (error: unknown) => {
           if (!(error instanceof HttpErrorResponse && REFUSALS.includes(error.status))) {
@@ -154,8 +160,8 @@ export class SendMoney {
           } else {
             this.problem.set(`This payment was not made. ${readableProblem(error)}`);
             this.go('form');
-            this.changed.emit();
           }
+          this.sent.emit();
         },
       });
   }
@@ -172,13 +178,12 @@ export class SendMoney {
     this.problem.set('');
     this.fields().reset({ ...EMPTY, sender: this.typed().sender });
     this.go('form');
-    this.changed.emit();
   }
 
   /** The button that had the focus is gone, so the focus moves to the new heading. */
   protected go(step: Step): void {
     this.step.set(step);
-    this.unclear.emit(step === 'unclear' || step === 'startOver');
+    if (step === 'confirm' || step === 'startOver') this.needsList.emit();
     afterNextRender(() => this.heading().nativeElement.focus(), { injector: this.injector });
   }
 }

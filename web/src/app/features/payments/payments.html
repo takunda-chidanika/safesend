@@ -38,7 +38,7 @@
   </section>
 
   <section>
-    <app-send-money [accounts]="data.accounts" (changed)="updates.expectChange()" (unclear)="updates.watch($event)" />
+    <app-send-money #form [accounts]="data.accounts" (sent)="updates.watch()" (needsList)="updates.update()" />
   </section>
 
   <section>
@@ -46,6 +46,9 @@
       [transfers]="data.transfers"
       [hasMore]="data.hasMore"
       [loadedAt]="updates.loadedAt()"
+      [stopped]="updates.stopped()"
+      [sending]="form.sending()"
+      [announced]="form.announced()"
       (refresh)="updates.update()"
     />
   </section>

@@ -15,6 +15,11 @@ export class RecentPayments {
   readonly transfers = input.required<readonly Transfer[]>();
   readonly hasMore = input.required<boolean>();
   readonly loadedAt = input.required<Date | undefined>();
+  /** No further update comes by itself. */
+  readonly stopped = input.required<boolean>();
+  /** The form is waiting for an answer, and announces the payment itself if it is a clear one. */
+  readonly sending = input.required<boolean>();
+  readonly announced = input.required<readonly unknown[]>();
   readonly refresh = output();
 
   /** What screen readers hear: only what changed in the last update that changed something. */
@@ -26,12 +31,15 @@ export class RecentPayments {
   constructor() {
     effect(() => {
       const transfers = this.transfers();
+      const announced = this.announced();
+      // News waits for the answer. Otherwise the list and the form could both announce the same payment.
+      if (this.sending()) return;
       const known = this.known;
       this.known = new Map(transfers.map((transfer) => [keyOf(transfer), transfer.status]));
-      // The first list is no news, and the form already announces a payment that was just accepted.
+      // The first list is no news.
       const news = transfers.filter((transfer) => {
         const before = known?.get(keyOf(transfer));
-        return known && before !== transfer.status && (before || transfer.status !== 'PENDING');
+        return known && before !== transfer.status && !(transfer.status === 'PENDING' && announced.includes(transfer.id));
       });
       if (news.length) this.news.set(news);
     });

@@ -1,6 +1,12 @@
 <h2>Recent payments</h2>
 <div class="loaded">
   <span>Last loaded at {{ loadedAt() | date: 'mediumTime' }}</span>
+  <!-- Always there, because screen readers only announce a change inside it. -->
+  <span role="status">
+    @if (stopped()) {
+      Updates have stopped. Press "Refresh" for the newest list.
+    }
+  </span>
   <button matButton type="button" (click)="refresh.emit()">Refresh</button>
 </div>
 

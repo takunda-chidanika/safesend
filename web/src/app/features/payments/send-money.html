@@ -4,14 +4,10 @@
 <div role="status">
   @if (arrived(); as sent) {
     <p class="arrived">
-      {{ sent.status === 'PENDING' ? 'SafeSend accepted your' : 'Your' }} payment of
+      {{ sent.repeated ? 'SafeSend had already received your' : 'SafeSend accepted your' }} payment of
       <strong>{{ sent.request.amount | amount: sent.request.currency }}</strong> to the account
-      ending in {{ sent.request.recipientAccountNumber.slice(-4)
-      }}{{ sent.status === 'PENDING' ? '' : ' had already arrived' }}.
-      @if (sent.status !== 'PENDING') {
-        {{ words[sent.status] }}.
-      }
-      You find it under "Recent payments".
+      ending in {{ sent.request.recipientAccountNumber.slice(-4) }}.
+      {{ sent.repeated ? 'Its status is' : 'You find it' }} under "Recent payments".
     </p>
   }
 </div>

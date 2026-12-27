@@ -1,19 +1,23 @@
 import { DestroyRef, DOCUMENT, inject, Service, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { fromEvent } from 'rxjs';
+import { fromEvent, merge } from 'rxjs';
 import { Overview, Wallet } from './wallet';
 
-const WHILE_PENDING = 2_000;
-const WHILE_IN_REVIEW = 10_000;
+const OFTEN = 2_000;
+const SELDOM = 10_000;
 const SLOWEST = 60_000;
-/** After an unclear result: often at first, then less, then no more, because calls keep the login alive. */
+/** After opening the page and after every send: often at first, then every 10 seconds, for 3 minutes. */
 const OFTEN_FOR = 30_000;
 /** The wallet can still accept a payment about a minute after the browser gave up. */
-const ENOUGH = 180_000;
+const WATCH_FOR = 180_000;
+/** Without input for this long nobody is there, and the login must be able to end. */
+const IDLE_AFTER = 600_000;
+const INPUT = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'scroll'];
 
 /**
- * Keeps accounts and payments up to date while a payment is open and the tab is visible. Otherwise it asks
- * nothing, because every call keeps the login alive. The page provides it, so it ends with the page.
+ * Keeps accounts and payments up to date for 3 minutes after opening and after every send, and longer while a
+ * payment is open. Never in a hidden tab or without a person, because every call keeps the login alive. The page
+ * provides it, so it ends with the page.
  */
 @Service({ autoProvided: false })
 export class Updates {
@@ -23,20 +27,23 @@ export class Updates {
 
   private readonly latest = signal<Overview | undefined>(undefined);
   private readonly loaded = signal<Date | undefined>(undefined);
+  private readonly ended = signal(false);
   private readonly failure = signal<unknown>(undefined);
 
   private timer?: ReturnType<typeof setTimeout>;
   private running = false;
   /** Someone asked during a call. Its answer may be too old for them. */
   private again = false;
-  /** A clear answer came, and one good update is enough to show what it changed. */
-  private expecting = false;
-  private unclear = false;
-  private askedAt = 0;
+  private watchedFrom = Date.now();
+  private lastInput = Date.now();
+  /** Updates would go on, but nobody is there. */
+  private idle = false;
   private failures = 0;
 
   /** The last good answer. It stays when an update fails. */
   readonly data = this.latest.asReadonly();
+  /** No further update comes by itself. */
+  readonly stopped = this.ended.asReadonly();
   readonly loadedAt = this.loaded.asReadonly();
   /** Why the last update failed, or empty if it worked. */
   readonly problem = this.failure.asReadonly();
@@ -44,23 +51,27 @@ export class Updates {
   constructor() {
     fromEvent(this.document, 'visibilitychange')
       .pipe(takeUntilDestroyed())
-      .subscribe(() => this.update());
+      .subscribe(() => {
+        this.lastInput = Date.now();
+        this.update();
+      });
+    // From the whole page, also where scrolling does not bubble.
+    merge(...INPUT.map((type) => fromEvent(this.document, type, { capture: true, passive: true })))
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.lastInput = Date.now();
+        if (this.idle) this.update();
+      });
     this.destroyRef.onDestroy(() => clearTimeout(this.timer));
     this.update();
   }
 
-  /** After a clear answer to a payment. Goes on until one update has worked. */
-  expectChange(): void {
-    this.expecting = true;
-    this.askedAt = Date.now();
-    this.update();
-  }
-
-  /** It is unclear if a payment arrived. A list without it proves nothing, so go on for a few minutes. */
-  watch(unclear: boolean): void {
-    this.unclear = unclear;
-    if (!unclear) return;
-    this.askedAt = Date.now();
+  /**
+   * After every send, whatever its result. A list without the payment proves nothing yet, and someone who trusts
+   * it pays twice. So no step of the form ends this.
+   */
+  watch(): void {
+    this.watchedFrom = Date.now();
     this.update();
   }
 
@@ -73,6 +84,7 @@ export class Updates {
       return;
     }
     this.running = true;
+    this.idle = false;
     // With nothing to show yet, the page goes back to "loading".
     if (!this.latest()) this.failure.set(undefined);
 
@@ -85,7 +97,6 @@ export class Updates {
           this.loaded.set(new Date());
           this.failure.set(undefined);
           this.failures = 0;
-          if (!this.again) this.expecting = false;
           this.planNext();
         },
         error: (error: unknown) => {
@@ -104,18 +115,20 @@ export class Updates {
       return;
     }
     const delay = this.delay();
-    if (delay && !this.document.hidden) this.timer = setTimeout(() => this.update(), delay);
+    this.idle = delay !== undefined && Date.now() + delay - this.lastInput > IDLE_AFTER;
+    this.ended.set(!delay || this.idle);
+    if (delay && !this.idle && !this.document.hidden) this.timer = setTimeout(() => this.update(), delay);
   }
 
+  /** Empty if there is nothing to wait for. */
   private delay(): number | undefined {
     const open = (status: string) => this.latest()?.transfers.some((item) => item.status === status);
-    const waited = Date.now() - this.askedAt;
-    const waiting = waited < ENOUGH && (this.expecting || this.unclear);
+    const watched = Date.now() - this.watchedFrom;
     const normal =
-      open('PENDING') || (waiting && (this.expecting || waited < OFTEN_FOR))
-        ? WHILE_PENDING
-        : open('IN_REVIEW') || waiting
-          ? WHILE_IN_REVIEW
+      open('PENDING') || watched < OFTEN_FOR
+        ? OFTEN
+        : open('IN_REVIEW') || watched < WATCH_FOR
+          ? SELDOM
           : undefined;
     return normal && Math.min(normal * 2 ** this.failures, SLOWEST);
   }
