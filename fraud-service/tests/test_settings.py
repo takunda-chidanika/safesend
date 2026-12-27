@@ -1,6 +1,7 @@
 import pytest
 
 from app.config.settings import Settings, SettingsError
+from app.enums.mode import Mode
 
 GOOD = {
     "FRAUD_MODE": "LEGACY",
@@ -22,8 +23,13 @@ def test_reads_the_environment():
     assert settings.consumer_group == "fraud-service"
 
 
-@pytest.mark.parametrize("mode", ["SHADOW", "LIVE", "legacy", "LEGACY ", "OTHER", ""])
-def test_refuses_every_mode_except_legacy(mode: str):
+@pytest.mark.parametrize("mode", ["LEGACY", "SHADOW", "LIVE"])
+def test_reads_the_mode(mode: str):
+    assert Settings.from_environment({**GOOD, "FRAUD_MODE": mode}).fraud_mode is Mode[mode]
+
+
+@pytest.mark.parametrize("mode", ["legacy", "live", "LEGACY ", "OTHER", ""])
+def test_refuses_an_unknown_mode(mode: str):
     with pytest.raises(SettingsError, match="FRAUD_MODE"):
         Settings.from_environment({**GOOD, "FRAUD_MODE": mode})
 
