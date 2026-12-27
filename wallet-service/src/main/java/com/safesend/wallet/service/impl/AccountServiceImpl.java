@@ -2,6 +2,7 @@ package com.safesend.wallet.service.impl;
 
 import com.safesend.wallet.domain.Account;
 import com.safesend.wallet.domain.AuditEntry;
+import com.safesend.wallet.dto.AccountListResponse;
 import com.safesend.wallet.dto.AccountResponse;
 import com.safesend.wallet.enums.RefusalReason;
 import com.safesend.wallet.repository.AccountRepository;
@@ -31,5 +32,10 @@ class AccountServiceImpl implements AccountService {
             auditLog.add(AuditEntry.refused(userId, ACTION, "ACCOUNT", id, RefusalReason.NOT_OWNER, UUID.randomUUID()));
         }
         return own.map(AccountResponse::of);
+    }
+
+    @Override
+    public AccountListResponse list(UUID userId) {
+        return AccountListResponse.of(accounts.findAllOwned(userId));
     }
 }

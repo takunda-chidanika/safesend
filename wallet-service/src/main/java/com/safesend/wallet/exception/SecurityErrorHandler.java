@@ -25,7 +25,9 @@ class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHand
     /** The names in the audit log. Never the address itself, because it may hold an account number. */
     private static final Map<RequestMatcher, String> ACTIONS = Map.of(
             call(HttpMethod.POST, "/api/transfers"), "REQUEST_TRANSFER",
+            call(HttpMethod.GET, "/api/transfers"), "LIST_TRANSFERS",
             call(HttpMethod.GET, "/api/transfers/{id}"), "READ_TRANSFER",
+            call(HttpMethod.GET, "/api/accounts"), "LIST_ACCOUNTS",
             call(HttpMethod.GET, "/api/accounts/{id}"), "READ_ACCOUNT");
     private static final String OTHER_ACTION = "OTHER";
 
