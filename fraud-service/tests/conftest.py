@@ -114,18 +114,23 @@ async def world(postgres_port: int, kafka_ports: KafkaPorts, database: asyncpg.P
         fraud_mode=Mode.LEGACY,
         db_host="127.0.0.1", db_port=postgres_port, db_name=await database.fetchval("SELECT current_database()"),
         db_user="postgres", db_password=PASSWORD, kafka_bootstrap_servers=kafka,
-        requested_topic=f"requested-{unique}", scored_topic=f"scored-{unique}", consumer_group=f"group-{unique}",
+        requested_topic=f"requested-{unique}", scored_topic=f"scored-{unique}",
+        dead_letter_topic=f"dead-letter-{unique}", consumer_group=f"group-{unique}",
     )
     admin = AIOKafkaAdminClient(bootstrap_servers=kafka)
     await admin.start()
     async with (
         AIOKafkaProducer(bootstrap_servers=kafka, acks="all") as producer,
-        AIOKafkaConsumer(bootstrap_servers=kafka, auto_offset_reset="earliest") as scored,
+        AIOKafkaConsumer(bootstrap_servers=kafka, auto_offset_reset="earliest") as output,
     ):
         topics = [settings.requested_topic, settings.scored_topic]
-        await admin.create_topics([NewTopic(topic, PARTITIONS, 1) for topic in topics])
-        scored.assign([TopicPartition(settings.scored_topic, number) for number in range(PARTITIONS)])
-        yield World(settings, database, producer, scored, admin)
+        await admin.create_topics([
+            *(NewTopic(topic, PARTITIONS, 1) for topic in topics),
+            # The same size as in infra/kafka/create-topics.sh.
+            NewTopic(settings.dead_letter_topic, 1, 1, topic_configs={"max.message.bytes": "2097152"})])
+        output.assign([*(TopicPartition(settings.scored_topic, number) for number in range(PARTITIONS)),
+                       TopicPartition(settings.dead_letter_topic, 0)])
+        yield World(settings, database, producer, output, admin)
     await admin.close()
 
 

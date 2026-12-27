@@ -21,6 +21,7 @@ class Settings:
     # Fixed names. They are fields only so that each test can use its own.
     requested_topic: str = "transfer.requested"
     scored_topic: str = "transfer.scored"
+    dead_letter_topic: str = "fraud.dead-letter"
     consumer_group: str = "fraud-service"
 
     @classmethod

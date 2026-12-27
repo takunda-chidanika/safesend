@@ -32,24 +32,41 @@ class World:
     settings: Settings
     database: asyncpg.Pool
     producer: AIOKafkaProducer
-    scored: AIOKafkaConsumer
+    # Reads the topics that the service writes to.
+    output: AIOKafkaConsumer
     admin: AIOKafkaAdminClient
 
     def __post_init__(self) -> None:
-        self._published: list[ConsumerRecord] = []
+        self._written: list[ConsumerRecord] = []
 
-    async def send(self, event: dict[str, Any] | bytes | None, partition: int = 0) -> int:
+    async def send(self, event: dict[str, Any] | bytes | None, partition: int = 0, key: bytes | None = b"key") -> int:
         value = encode(event) if isinstance(event, dict) else event
-        sent = await self.producer.send_and_wait(self.settings.requested_topic, value, b"key", partition)
+        # As a batch, because send() refuses an event with neither key nor value. Another program can send one.
+        batch = self.producer.create_batch()
+        batch.append(key=key, value=value, timestamp=None)
+        sent = await (await self.producer.send_batch(batch, self.settings.requested_topic, partition=partition))
         return sent.offset
 
+    async def _written_to(self, topic: str) -> list[ConsumerRecord]:
+        """Every event so far. Reads up to the end, so an empty list means that there is really nothing."""
+        for partition, end in (await self.output.end_offsets(list(self.output.assignment()))).items():
+            while await self.output.position(partition) < end:
+                for records in (await self.output.getmany(timeout_ms=100)).values():
+                    self._written += records
+        return [record for record in self._written if record.topic == topic]
+
     async def published(self) -> list[ConsumerRecord]:
-        """Every scored event so far. Reads up to the end, so an empty list means that there is really nothing."""
-        for partition, end in (await self.scored.end_offsets(list(self.scored.assignment()))).items():
-            while await self.scored.position(partition) < end:
-                for records in (await self.scored.getmany(timeout_ms=100)).values():
-                    self._published += records
-        return list(self._published)
+        return await self._written_to(self.settings.scored_topic)
+
+    async def copies(self) -> list[ConsumerRecord]:
+        """The events that were set aside."""
+        return await self._written_to(self.settings.dead_letter_topic)
+
+    async def refusals(self) -> list[asyncpg.Record]:
+        """The audit entries of refused events. The service may not have created its tables yet."""
+        if await self.database.fetchval("SELECT to_regclass('audit_log')") is None:
+            return []
+        return await self.database.fetch("SELECT * FROM audit_log WHERE outcome = 'REFUSED' ORDER BY id")
 
     async def published_for(self, event: dict[str, Any]) -> list[str]:
         """The exact texts published about one transfer."""

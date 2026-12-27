@@ -9,6 +9,7 @@ from app.domain.sender_history import SenderHistory
 from app.domain.transfer import ScoreRequest
 from app.domain.verdict import Verdict
 from app.enums.mode import Mode
+from app.enums.refusal_reason import RefusalReason
 from app.service.decision_store import DecisionStore
 from app.service.event_publisher import EventPublisher
 
@@ -33,6 +34,9 @@ class ScoreTransferServiceImpl:
                 return
             # Another service saved its decision after our find(). That one counts.
             saved = await self._decisions.find(request.transfer.id)
+            if saved is None:
+                # The database contradicts itself. That says nothing about the event, so it must not be set aside.
+                raise RuntimeError("The transfer has a decision, but it was not found")
         await self._republish(request, saved)
 
     async def _decide_and_save(self, request: ScoreRequest) -> str | None:
@@ -69,9 +73,10 @@ class ScoreTransferServiceImpl:
 
         return await self._decisions.add_if_new_from_history(request, decide)
 
-    async def _republish(self, request: ScoreRequest, saved: SavedDecision | None) -> None:
-        if saved is None or saved.transfer != request.transfer:
-            raise EventRefused("The transfer was already decided with other details")
+    async def _republish(self, request: ScoreRequest, saved: SavedDecision) -> None:
+        if saved.transfer != request.transfer:
+            raise EventRefused(
+                RefusalReason.DETAILS_DO_NOT_MATCH, "The transfer was already decided with other details")
         await self._events.publish(saved.transfer, saved.event)
         # After publishing, so that the entry is true. The first attempt may never have reached Kafka, so this can be
         # the first time that the event is published.

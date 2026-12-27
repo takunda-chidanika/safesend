@@ -26,6 +26,7 @@
 | AI inputs and outputs | 30 days | Planned |
 | Technical logs | 14 days | Planned |
 | Kafka events | 7 days | Planned |
+| Events that were set aside (IDs and amounts) | 30 days | Planned |
 
 ## Controls
 
