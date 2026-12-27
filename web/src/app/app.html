@@ -1,0 +1,75 @@
+<button matButton="filled" type="button" class="skip" (click)="focusHeading()">
+  Skip to the content
+</button>
+
+<header class="on-navy">
+  <mat-toolbar>
+    @if (phone()) {
+      <button
+        matIconButton
+        type="button"
+        aria-label="Menu"
+        aria-controls="menu"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="menuOpen.set(!menuOpen())"
+      >
+        <mat-icon svgIcon="menu" />
+      </button>
+    }
+    <span class="brand">SafeSend</span>
+  </mat-toolbar>
+</header>
+<p class="demo">Demo, no real money</p>
+
+<mat-sidenav-container>
+  <mat-sidenav
+    id="menu"
+    class="on-navy"
+    [mode]="phone() ? 'over' : 'side'"
+    [opened]="menuVisible()"
+    (openedChange)="menuOpen.set(phone() && $event)"
+  >
+    <nav aria-label="Main">
+      @switch (session.role()) {
+        @case ('customer') {
+          <a routerLink="/payments" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <mat-icon svgIcon="payments" />Payments
+          </a>
+        }
+        @case ('analyst') {
+          <a routerLink="/cases" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <mat-icon svgIcon="cases" />Cases
+          </a>
+        }
+        @default {
+          <a
+            routerLink="/"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            ariaCurrentWhenActive="page"
+            >Start</a
+          >
+        }
+      }
+    </nav>
+    @if (session.loggedIn()) {
+      <button matButton type="button" (click)="session.logout()">
+        <mat-icon svgIcon="logout" />Log out
+      </button>
+    }
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <main #content>
+      @if (session.leaving()) {
+        <p role="status">One moment, opening the login page...</p>
+      } @else {
+        <router-outlet />
+      }
+    </main>
+    <footer class="on-navy">
+      <a routerLink="/terms">Terms of use</a>
+      <a routerLink="/privacy">Privacy notice</a>
+    </footer>
+  </mat-sidenav-content>
+</mat-sidenav-container>

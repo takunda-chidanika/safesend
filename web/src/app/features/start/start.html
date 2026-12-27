@@ -1,0 +1,16 @@
+@if (session.loggedIn()) {
+  <!-- With exactly one role, the person would be on their start screen instead. -->
+  <h1>No access</h1>
+  <p class="error-banner" role="alert">
+    SafeSend needs a login that is either a customer or an analyst. Yours is both or neither, so
+    there is nothing to show. Log out, then use another login.
+  </p>
+  <p><button matButton="filled" type="button" (click)="session.logout()">Log out</button></p>
+} @else {
+  <h1>Welcome to SafeSend</h1>
+  @if (session.problem(); as problem) {
+    <p class="error-banner" role="alert">{{ problem }}</p>
+  }
+  <p>Send demo money, and see how payments are checked. Please log in first.</p>
+  <p><button matButton="filled" type="button" (click)="session.login()">Log in</button></p>
+}

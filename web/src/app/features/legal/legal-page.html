@@ -1,0 +1,50 @@
+<h1>{{ heading() }}</h1>
+
+@if (blocks.isLoading()) {
+  <p role="status">Loading the text...</p>
+} @else if (problem()) {
+  <p class="error-banner" role="alert">{{ problem() }}</p>
+  <p><button matButton type="button" (click)="blocks.reload()">Try again</button></p>
+} @else if (blocks.hasValue()) {
+  <article>
+    @for (block of blocks.value(); track $index) {
+      @switch (block.kind) {
+        @case ('heading') {
+          <h2><app-rich-text [text]="block.text" /></h2>
+        }
+        @case ('paragraph') {
+          <p><app-rich-text [text]="block.text" /></p>
+        }
+        @case ('list') {
+          <ol>
+            @for (item of block.items; track $index) {
+              <li><app-rich-text [text]="item" /></li>
+            }
+          </ol>
+        }
+        @case ('table') {
+          <div class="table" tabindex="0" role="region" aria-label="Table">
+            <table>
+              <thead>
+                <tr>
+                  @for (cell of block.head; track $index) {
+                    <th scope="col"><app-rich-text [text]="cell" /></th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of block.rows; track $index) {
+                  <tr>
+                    @for (cell of row; track $index) {
+                      <td><app-rich-text [text]="cell" /></td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+    }
+  </article>
+}

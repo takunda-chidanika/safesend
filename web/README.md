@@ -1,0 +1,37 @@
+# SafeSend web app
+
+The Angular app: login, menu, legal pages, and later the screens for payments and cases. The design rules are in [web-design.md](../documentation/web-design.md).
+
+## Commands
+
+Use Node 24.24.0, and run everything in this folder.
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs exactly the versions in `package-lock.json` |
+| `npm test -- --watch=false` | Runs the tests, without a browser |
+| `npm run build` | Checks colours and legal texts, then builds into `dist/safesend-web/browser/` |
+| `npm start` | Runs the app at `http://localhost:4200` and reloads it after a change |
+
+The build copies the terms and the privacy notice from `../legal`. Set `LEGAL_DIR` to take them from another folder. Never edit the copies in `public/legal/`.
+
+## Working on it
+
+`npm start` is enough for everything that needs no login. It passes `/api` and `/auth` on to SafeSend at `http://localhost:8080`.
+
+**You cannot log in at port 4200.** Keycloak sends people back only to `http://localhost:8080/`, and shows an error for any other address. That is on purpose: a longer list of addresses gives a stolen login more places to go. So for a page behind the login:
+
+- Write tests. They replace Keycloak with `FakeKeycloak` in `src/testing/fake-keycloak.ts`.
+- To see it in the browser, build it into SafeSend's load balancer and open `http://localhost:8080`.
+
+## Login and tokens
+
+- `keycloak-js` does the whole login, and only `src/app/core/session.ts` uses it. The password is typed on Keycloak's page.
+- Tokens are only in memory. A reload forgets them, and Keycloak logs the person in again without a password.
+- During the jump to the login page, `keycloak-js` keeps a one-time value in local storage. It is not a token. Our own code never uses browser storage.
+- `token-interceptor.ts` adds the token to calls to `/api/` on the same address, and to nothing else. Screens just use `HttpClient`.
+- The menu and the guards only choose what to show. The services decide what is allowed.
+
+## Rules of the browser
+
+NGINX forbids inline scripts, and inline styles without a random code. It writes that code into `index.html` in place of `CSP_NONCE_PLACEHOLDER`. So do not add `style="..."` or `onclick="..."` to `index.html`, or a `<base>` tag.
