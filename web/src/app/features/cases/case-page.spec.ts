@@ -332,6 +332,16 @@ describe('CasePage', () => {
       expect(note()?.readOnly).toBe(true);
     });
 
+    it('loads the case once for a double click', async () => {
+      await fail(await decide(), 504);
+      await vi.waitFor(() => expect(button('Load the case again')).toBeDefined());
+      const again = button('Load the case again')!;
+      again.click();
+      again.click();
+      await answerRead();
+      expect(page().textContent).toContain('The case was still open on');
+    });
+
     it('can be cleared up by loading the case', async () => {
       await fail(await decide(), 504);
       await vi.waitFor(() => expect(button('Load the case again')).toBeDefined());

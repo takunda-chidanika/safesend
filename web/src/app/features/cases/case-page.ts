@@ -302,4 +302,6 @@ export class CasePage {
   }
 }
 
-export const askBeforeLeaving: CanDeactivateFn<CasePage> = (page) => page.mayLeave();
+/** The router has no page to give when app.html has already removed it, on the way to the login page. */
+export const askBeforeLeaving: CanDeactivateFn<CasePage> = (page: CasePage | null) =>
+  page?.mayLeave() ?? true;

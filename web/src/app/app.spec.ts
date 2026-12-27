@@ -1,14 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { App } from './app';
 import { routes } from './app.routes';
 import { registerIcons } from './core/icons';
 import { KEYCLOAK } from './core/keycloak';
 import { Session } from './core/session';
 import { FakeKeycloak } from '../testing/fake-keycloak';
+import { CasesApi } from './features/cases/cases-api';
 import { LegalFiles } from './features/legal/legal-files';
+
+const CASE = '/cases/33333333-3333-4333-8333-333333333333';
 
 describe('App', () => {
   let keycloak: FakeKeycloak;
@@ -22,6 +25,10 @@ describe('App', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
+        {
+          provide: CasesApi,
+          useValue: { open: () => of({ cases: [], hasMore: false }), read: () => NEVER },
+        },
         { provide: LegalFiles, useValue: { read: () => of([]) } },
         { provide: KEYCLOAK, useFactory: () => keycloak.asKeycloak() },
       ],
@@ -54,6 +61,7 @@ describe('App', () => {
     ['/payments', ['customer'], 'Payments', 'Payments'],
     ['/payments', ['analyst'], 'Cases', 'Cases'],
     ['/cases', ['customer'], 'Payments', 'Payments'],
+    [CASE, ['customer'], 'Payments', 'Payments'],
     ['/unknown', ['customer'], 'Payments', 'Payments'],
   ])('opens %s for the roles %j as "%s"', async (address, roles, expectedHeading, expectedMenu) => {
     await open(address, roles);
@@ -66,7 +74,7 @@ describe('App', () => {
     expect(keycloak.login).not.toHaveBeenCalled();
   });
 
-  it.each(['/payments', '/cases'])('leads from %s to the login', async (address) => {
+  it.each(['/payments', '/cases', CASE])('leads from %s to the login', async (address) => {
     await open(address);
 
     expect(keycloak.login).toHaveBeenCalledOnce();
@@ -129,6 +137,21 @@ describe('App', () => {
 
     expect(heading()).toBe('Welcome to SafeSend');
     expect(page.querySelector('[role=alert]')?.textContent).toContain('did not accept');
+  });
+
+  it('leaves a case page for the start page when the login page cannot be opened', async () => {
+    await open(CASE, ['analyst']);
+    expect(heading()).toBe('Case');
+    // app.html removes the page before the router leaves it.
+    let fail = (_error: Error): void => undefined;
+    keycloak.login.mockReturnValue(new Promise<void>((_, reject) => (fail = reject)));
+    await TestBed.inject(Session).login();
+    await vi.waitFor(() => expect(page.querySelector('app-case-page')).toBeNull());
+    fail(new Error('offline'));
+
+    await vi.waitFor(() => expect(heading()).toBe('Welcome to SafeSend'));
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(page.querySelector('[role=alert]')?.textContent).toContain('did not work');
   });
 
   it('sets the title, and the focus on the heading after a change of page', async () => {
