@@ -25,10 +25,11 @@ import { Session } from '../../core/session';
 import { AmountPipe } from '../../shared/amount-pipe';
 import { Loading } from '../../shared/loading';
 import { ProblemBox } from '../../shared/problem-box';
+import { reasonText, TIME } from '../../shared/words';
 import { Ask, Question } from './ask';
 import { CaseDetails, CasesApi, Decision, ResolveRequest } from './cases-api';
 import { MAX_NOTE, noteLength, noteText, resultOf, savedAs } from './decision';
-import { reasonText, statusText, TIME } from './words';
+import { statusText } from './words';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
