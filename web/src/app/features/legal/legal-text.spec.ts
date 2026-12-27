@@ -9,8 +9,8 @@ describe('parseLegalText', () => {
       'Same paragraph.',
       '',
       '## Part',
-      '1. **One.** First',
-      '2. Second',
+      '3. **One.** First',
+      '4. Second',
       '',
       '| Data | Kept |',
       '|---|---|',
@@ -30,6 +30,7 @@ describe('parseLegalText', () => {
       { kind: 'heading', text: [{ text: 'Part' }] },
       {
         kind: 'list',
+        start: 3,
         items: [[{ text: 'One.', style: 'bold' }, { text: ' First' }], [{ text: 'Second' }]],
       },
       {

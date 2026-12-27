@@ -106,6 +106,22 @@ describe('App', () => {
     expect(menu()).toBe('Start');
   });
 
+  it('removes the page of the person when another tab logs out', async () => {
+    await open('/', ['customer']);
+    const old = page.querySelector('app-payments');
+    expect(old?.isConnected).toBe(true);
+
+    const otherTab = new BroadcastChannel('safesend-login');
+    otherTab.postMessage('logout');
+    await vi.waitFor(() => expect(heading()).toBe('Welcome to SafeSend'));
+    otherTab.close();
+
+    expect(old?.isConnected).toBe(false);
+    expect(menu()).toBe('Start');
+    expect(page.querySelector('[role=alert]')?.textContent).toContain('another tab');
+    expect(keycloak.login).not.toHaveBeenCalled();
+  });
+
   it('shows why the login did not work', async () => {
     await open('/', ['customer']);
     await TestBed.inject(Session).refused();

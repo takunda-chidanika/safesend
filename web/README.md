@@ -30,6 +30,8 @@ The build copies the terms and the privacy notice from `../legal`. Set `LEGAL_DI
 - Tokens are only in memory. A reload forgets them, and Keycloak logs the person in again without a password.
 - A token is refreshed only when a call needs one, never by a timer. So an unattended tab does not keep the login alive, and Keycloak's own idle limit works.
 - Only a refusal by Keycloak ends the login. If a refresh fails for another reason, such as a lost connection, the person stays logged in and on the page. Calls use the current token while it is valid. After that they fail with `LoginNotRenewed`, and the next call tries again.
+- One failure looks like a refusal: if Keycloak handled a refresh but its answer was lost, the refresh token is used up. The next refresh is then refused and the login ends.
+- The tabs of a browser share one login. After a logout, or a newer login, the other tabs forget everything and go to the start page. They tell each other through a `BroadcastChannel`: the word `logout`, or the time when the password was typed. Never a token, an ID or a name.
 - During the jump to the login page, `keycloak-js` keeps a one-time value in local storage. It is not a token. Our own code never uses browser storage.
 - `token-interceptor.ts` adds the token to calls to `/api/` on the same address, and to nothing else. Screens just use `HttpClient`.
 - The menu and the guards only choose what to show. The services decide what is allowed.

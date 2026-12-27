@@ -36,10 +36,11 @@ describe('LegalPage', () => {
     await show('/terms');
     expect(page().querySelector('h1')?.textContent).toBe('Terms of use');
 
-    server.expectOne('/legal/terms.md').flush('# Terms of use\n\n1. **Demo.** <img src=x> `MIT`.');
+    server.expectOne('/legal/terms.md').flush('# Terms of use\n\n4. **Demo.** <img src=x> `MIT`.');
     await harness.fixture.whenStable();
 
     expect(page().querySelector('li')?.textContent).toBe('Demo. <img src=x> MIT.');
+    expect(page().querySelector('ol')?.start).toBe(4);
     expect(page().querySelector('li strong')?.textContent).toBe('Demo.');
     expect(page().querySelector('img')).toBeNull();
     expect(page().querySelectorAll('h1')).toHaveLength(1);

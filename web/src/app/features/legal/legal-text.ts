@@ -6,7 +6,7 @@ export type RichText = readonly TextPart[];
 
 export type LegalBlock =
   | { readonly kind: 'heading' | 'paragraph'; readonly text: RichText }
-  | { readonly kind: 'list'; readonly items: readonly RichText[] }
+  | { readonly kind: 'list'; readonly start: number; readonly items: readonly RichText[] }
   | {
       readonly kind: 'table';
       readonly head: readonly RichText[];
@@ -31,7 +31,11 @@ function parseBlock(part: string): LegalBlock {
 
   const lines = part.split('\n');
   if (lines.every((line) => /^\d+\. /.test(line))) {
-    return { kind: 'list', items: lines.map((line) => parseText(line.replace(/^\d+\. /, ''))) };
+    return {
+      kind: 'list',
+      start: parseInt(part, 10),
+      items: lines.map((line) => parseText(line.replace(/^\d+\. /, ''))),
+    };
   }
   if (lines.length > 2 && lines.every((line) => /^\|.*\|$/.test(line))) {
     const [head, , ...rows] = lines.map((line) =>

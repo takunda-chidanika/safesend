@@ -104,6 +104,19 @@ describe('Refreshing the token', () => {
     });
   });
 
+  it('ends the login if Keycloak got a refresh whose answer was lost, because the token is used up', async () => {
+    tokenLasts(20);
+    const current = keycloak.token;
+    server.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await session.token()).toBe(current);
+    expect(login).not.toHaveBeenCalled();
+
+    server.mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    await expect(session.token()).rejects.toThrow(LoginEnded);
+    expect(session.loggedIn()).toBe(false);
+    expect(login).toHaveBeenCalledOnce();
+  });
+
   it.each([20, -1])('ends the login when Keycloak refuses, %i seconds left', async (seconds) => {
     tokenLasts(seconds);
     server.mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));

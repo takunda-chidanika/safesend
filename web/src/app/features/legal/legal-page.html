@@ -16,7 +16,7 @@
           <p><app-rich-text [text]="block.text" /></p>
         }
         @case ('list') {
-          <ol>
+          <ol [start]="block.start">
             @for (item of block.items; track $index) {
               <li><app-rich-text [text]="item" /></li>
             }

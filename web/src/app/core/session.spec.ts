@@ -99,6 +99,7 @@ describe('Session', () => {
 
   it('goes to the login only once when several calls fail together', async () => {
     keycloak.loggedInAs('customer');
+    if (keycloak.tokenParsed?.iat) keycloak.tokenParsed.auth_time = keycloak.tokenParsed.iat - 61;
     await session.start();
     keycloak.updateToken.mockRejectedValue({ response: { status: 400 } });
 
@@ -107,12 +108,12 @@ describe('Session', () => {
     expect(keycloak.login).toHaveBeenCalledOnce();
   });
 
-  it('gives out no token when nobody is logged in', async () => {
+  it('gives out no token when nobody is logged in, and leaves the login to the pages', async () => {
     await session.start();
 
     await expect(session.token()).rejects.toThrow('login has ended');
     expect(keycloak.updateToken).not.toHaveBeenCalled();
-    expect(keycloak.login).toHaveBeenCalledOnce();
+    expect(keycloak.login).not.toHaveBeenCalled();
   });
 
   it('ends the Keycloak session on logout and forgets the person', async () => {
