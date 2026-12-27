@@ -11,6 +11,7 @@ import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from aiokafka.errors import CommitFailedError
 
+from app.enums.mode import Mode
 from app.main import running
 from app.messaging.scored_event_publisher import ScoredEventPublisher
 from app.messaging.transfer_consumer import TransferConsumer, retry_delay
@@ -92,6 +93,47 @@ async def test_two_services_share_the_work_and_decide_once(world: World):
             assert len(set(texts)) == 1
 
     assert await world.decisions() == 20
+
+
+# --- The modes
+
+
+async def test_live_publishes_the_decision_of_the_new_rules(world: World, log: pytest.LogCaptureFixture):
+    # A new sender pays 3000.01 six times within 10 minutes: 15 + 30 points, and 30 more for the sixth.
+    first = requested(amount="3000.01")
+    same = {name: first["data"][name] for name in ("senderAccountId", "recipientAccountId")}
+    events = [first, *(requested(amount="3000.01", **same) for _ in range(5))]
+    async with running(replace(world.settings, fraud_mode=Mode.LIVE)):
+        for event in events:
+            await world.send(event)
+        texts = [(await world.wait_for(event))[0] for event in events]
+        await world.wait_until_committed(6)
+
+    for text in texts:
+        assert_matches_contract(json.loads(text))
+    data = [json.loads(text)["data"] for text in texts]
+    assert [(d["score"], d["decision"], d["decidedBy"]) for d in data] == [(45, "REVIEW", "NEW")] * 5 + [
+        (75, "BLOCK", "NEW")]
+    assert data[-1]["reasons"] == ["NEW_RECIPIENT", "HIGH_VELOCITY", "NEW_ACCOUNT_LARGE"]
+    assert await world.audit(events[-1]) == ["BLOCK"]
+    assert_no_content(log, events[-1])
+
+
+async def test_each_payment_is_decided_once_while_the_mode_changes(world: World):
+    modes = [Mode.LEGACY, Mode.SHADOW, Mode.LIVE, Mode.LEGACY]
+    # The old rule approves 3000.01, and the new rules send it to a person.
+    events = [requested(amount="3000.01") for _ in modes]
+    for done, (mode, event) in enumerate(zip(modes, events, strict=True)):
+        async with running(replace(world.settings, fraud_mode=mode)):
+            await world.send(event)
+            # The payment of the mode before comes again.
+            await world.send(events[max(done - 1, 0)])
+            await world.wait_until_committed(2 * (done + 1))
+
+    results = [{(d["decision"], d["decidedBy"]) for d in (json.loads(text)["data"] for text in texts)}
+               for texts in [await world.published_for(event) for event in events]]
+    assert results == [{("APPROVE", "OLD")}, {("APPROVE", "OLD")}, {("REVIEW", "NEW")}, {("APPROVE", "OLD")}]
+    assert await world.decisions() == 4
 
 
 # --- Stopping halfway

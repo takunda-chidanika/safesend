@@ -36,8 +36,8 @@ def start(environment: dict[str, str], port: int) -> subprocess.Popen[str]:
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-@pytest.mark.parametrize("mode", ["SHADOW", "LIVE", "OTHER", None])
-def test_the_process_refuses_to_start_in_any_other_mode(mode: str | None):
+@pytest.mark.parametrize("mode", ["live", "OTHER", None])
+def test_the_process_refuses_to_start_without_a_known_mode(mode: str | None):
     environment = {**GOOD, "FRAUD_MODE": mode} if mode else {k: v for k, v in GOOD.items() if k != "FRAUD_MODE"}
 
     process = start(environment, free_port())

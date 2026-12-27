@@ -6,6 +6,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 |---|---|---|
 | `transfer.requested` v1 | wallet | fraud |
 | `transfer.scored` v1 | fraud | wallet, cases |
+| `case.resolved` v1 | cases | wallet |
 
 ## Rules for every event
 
@@ -16,6 +17,14 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 - **`amount`** is a string such as `"3000.00"`: exactly two decimals, greater than zero, at most 13 digits before the point. Never a JSON number, because many parsers turn those into floats.
 - **No personal data:** IDs and amounts only. Never names, contact details, full account numbers or tokens.
 
+## Decisions by an analyst
+
+`case.resolved` says that an analyst decided about a held payment: `APPROVE` moves the money, `REJECT` releases it.
+
+- **It can arrive before `transfer.scored`**, because there is no order between topics. The wallet accepts it for a payment that is `PENDING` or `IN_REVIEW`, and never changes a finished one.
+- **`resolvedBy` is the analyst's user ID**, the only one in any event. The wallet moves the money, so its audit log must name the person who decided. It is an ID and never a name or an email address.
+- **Never in it:** the note, or that one exists, the score and the reasons. The wallet needs none of them, and a note is free text about a customer.
+
 ## Scores and reasons
 
 | `decidedBy` | `score` | `reasons` |
@@ -25,6 +34,7 @@ The only thing the services share. Each file is a self-contained JSON Schema (dr
 | `NEW` | integer, 0 or more | Every rule that fired, even if the result is `APPROVE` |
 
 - The old rule has no score. `null` says so, while 0 would claim that it scored the payment as safe.
+- When the new rules would approve a payment of 5000.00 or more, fraud makes it `REVIEW` and adds `AMOUNT_AT_OR_OVER_LIMIT` as the last reason, without changing the score.
 - `reasons` is always present. `[]` means no rule fired, so an approval needs no invented "approved" code. `REVIEW` and `BLOCK` need at least one reason.
 - The new rule codes are in section 9 of the brief. For `NEW`, the schema checks only their shape, so a new rule does not break old consumers. Show an unknown code as it is, and never fail on it.
 - For `OLD`, the schema allows only the reasons in the table. The old rule is fixed, so anything else is a bug.

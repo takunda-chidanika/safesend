@@ -12,6 +12,8 @@
 4. If the transfer is no longer `PENDING`, change nothing.
 5. Apply the decision, and write the ledger and the audit entry.
 
+**An analyst's decision** (`case.resolved`, added later) follows the same steps, but it also counts for a payment that is `IN_REVIEW`. So in steps 3 and 4, read "`PENDING` or `IN_REVIEW`" for it. Checking only for `PENDING` would skip a reused ID, and the held money would stay reserved without anyone noticing.
+
 **Why it counts once:** if the wallet stops before the commit, nothing happened and Kafka delivers the event again. If it stops after the commit but before the offset moves, the event also comes again, but its ID is already saved.
 
 **Why locks in ID order:** two customers paying each other would otherwise each hold one account and wait for the other. The locks also come before reading the transfer, so its status cannot be out of date.

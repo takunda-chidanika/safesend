@@ -7,7 +7,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 CONTRACTS = Path(sys.argv[1])
-REQUESTED, SCORED = "transfer.requested.v1", "transfer.scored.v1"
+REQUESTED, SCORED, RESOLVED = "transfer.requested.v1", "transfer.scored.v1", "case.resolved.v1"
 MISSING = object()
 OLD_APPROVE = {"data.decidedBy": "OLD", "data.score": None, "data.decision": "APPROVE", "data.reasons": []}
 OLD_REVIEW = {**OLD_APPROVE, "data.decision": "REVIEW", "data.reasons": ["AMOUNT_AT_OR_OVER_LIMIT"]}
@@ -41,6 +41,21 @@ CASES = [
     ("OLD review without a reason", SCORED, {**OLD_REVIEW, "data.reasons": []}, False),
     ("REVIEW without a reason", SCORED, {"data.reasons": []}, False),
     ("reason ending in a newline", SCORED, {"data.reasons": ["NEW_RECIPIENT\n"]}, False),
+    ("unknown optional field", RESOLVED, {"data.channel": "WEB"}, True),
+    ("rejection", RESOLVED, {"data.decision": "REJECT"}, True),
+    ("numeric amount", RESOLVED, {"data.amount": 3000.00}, False),
+    ("zero amount", RESOLVED, {"data.amount": "0.00"}, False),
+    ("other currency", RESOLVED, {"data.currency": "USD"}, False),
+    ("missing eventId", RESOLVED, {"eventId": MISSING}, False),
+    ("missing correlationId", RESOLVED, {"correlationId": MISSING}, False),
+    ("type of another event", RESOLVED, {"type": "transfer.scored"}, False),
+    ("wrong version", RESOLVED, {"version": 2}, False),
+    ("decision that only fraud makes", RESOLVED, {"data.decision": "BLOCK"}, False),
+    ("decision that decides nothing", RESOLVED, {"data.decision": "REVIEW"}, False),
+    ("analyst's name instead of the ID", RESOLVED, {"data.resolvedBy": "Invented Person"}, False),
+    ("analyst that is null", RESOLVED, {"data.resolvedBy": None}, False),
+    *((f"missing {field}", RESOLVED, {f"data.{field}": MISSING}, False) for field in (
+        "caseId", "transferId", "senderAccountId", "recipientAccountId", "amount", "currency", "decision", "resolvedBy")),
 ]
 
 
@@ -76,7 +91,7 @@ def report(name: str, passed: bool) -> None:
 
 
 schemas, examples = {}, {}
-for event in (REQUESTED, SCORED):
+for event in (REQUESTED, SCORED, RESOLVED):
     schemas[event] = json.loads((CONTRACTS / f"{event}.schema.json").read_text())
     examples[event] = json.loads((CONTRACTS / "examples" / f"{event}.json").read_text())
     Draft202012Validator.check_schema(schemas[event])
@@ -88,5 +103,8 @@ for name, event, changes, accepted in CASES:
 
 leak = changed(examples[REQUESTED], {"data.senderName": "Invented Person"})
 report("strict producer check rejects an unknown field", not Draft202012Validator(strict(schemas[REQUESTED])).is_valid(leak))
+for field, value in (("note", "Called the customer"), ("hasNote", True), ("score", 50), ("reasons", ["NEW_RECIPIENT"])):
+    leak = changed(examples[RESOLVED], {f"data.{field}": value})
+    report(f"strict producer check rejects {field} in {RESOLVED}", not Draft202012Validator(strict(schemas[RESOLVED])).is_valid(leak))
 
 sys.exit(1 if failures else 0)

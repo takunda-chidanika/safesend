@@ -2,8 +2,8 @@ import asyncio
 
 from aiokafka import AIOKafkaProducer
 
-from app.domain.old_rule import RuleResult
 from app.domain.transfer import ScoreRequest, Transfer
+from app.domain.verdict import Verdict
 from app.messaging.client_stopper import stop_client
 from app.messaging.scored_event import write_scored_event
 
@@ -16,8 +16,8 @@ class ScoredEventPublisher:
         self._topic = topic
         self._producer: AIOKafkaProducer | None = None
 
-    def write(self, request: ScoreRequest, result: RuleResult) -> str:
-        return write_scored_event(request, result)
+    def write(self, request: ScoreRequest, verdict: Verdict) -> str:
+        return write_scored_event(request, verdict)
 
     async def publish(self, transfer: Transfer, event: str) -> None:
         # The key keeps one sender's transfers in order.
