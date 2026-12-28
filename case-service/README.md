@@ -22,6 +22,7 @@ Shows analysts the payments that wait for a person. When fraud answers `REVIEW`,
 - `heldSince` is when fraud sent the payment to a person, and it decides the order. `openedAt` is when this service opened the case. After a long stop the events are read side by side, so that order would say nothing about who waits longest.
 - `status` is required. Only `OPEN` can be listed, and anything else gets `400`. A decided case can still be read by its ID.
 - `score` is `null` when the old rule decided, because that rule has no score. A reason code that this service does not know is shown as it is.
+- `summary` is in the answer for one case, and in the answer to a decision. It is `null` until there is one, and again at most 30 days later. See "The summary".
 - Amounts are text with two decimals.
 - `API-Version: 1` chooses the version. Without the header it is 1, and an unknown version gets `400`.
 
@@ -59,6 +60,20 @@ The case, the note, the audit entry and the event `case.resolved` are saved in o
 
 The reasons are in `documentation/adr/0003-outbox.md` and `documentation/adr/0009-a-person-decides-held-payments.md`.
 
+## The summary
+
+A short text for the analyst: what happened, which rules fired and what to check. The fraud service writes it, from the reasons or with AI, and `writtenBy` says which. **It decides nothing, and nothing waits for it.** Without it, a case is opened and decided as usual, and health stays good.
+
+- **A job fetches it after the case is saved.** Every 2 seconds it looks for open cases without a summary and asks for one at a time, with only the transfer ID. Asking while the case opens would hold up the events behind it.
+- **It has a thread of its own.** The other timed jobs share one with the relay, so a slow summary there would delay the decisions on their way to the wallet.
+- **One try takes at most 30 seconds:** 5 for the token and 25 for the answer. No database connection is held meanwhile.
+- **After a failure that case waits** 5 seconds, then twice as long each time, up to 5 minutes. The other cases go on, and those that never failed come first. The waits are only in memory, so after a restart each case is asked for once more.
+- **The answer is not trusted.** Its size, fields and lengths are checked before it is saved. A screen must show it as text, never as HTML.
+- **Two copies of this service** may both ask. Fraud gives both the same text, and only the first one is saved, with one audit entry.
+- **If the case is decided first, the summary is dropped.** So a decided case never shows a text that the analyst could not have seen.
+- **A summary is kept for up to 30 days.** A job deletes it once its case is 29 days old, and older cases are not asked for. The job runs once a day and one minute after each start, so with a limit of 30 a summary could stay for almost 31 days. The case and the audit log stay.
+- The log names the case and the kind of failure, such as `fraud answered 404` or `Keycloak gave no token`, never the text, the token or the secret.
+
 ## Login
 
 Keycloak logs people in. This service checks each token itself, with the same checks as the wallet. They are copied, because services share only `contracts/`.
@@ -79,8 +94,13 @@ Keycloak logs people in. This service checks each token itself, with the same ch
 | `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI` | Where the service fetches the public keys, inside the Docker network |
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Its own database, `case_db` |
 | `SPRING_KAFKA_BOOTSTRAP_SERVERS` | Kafka |
+| `FRAUD_URL` | Where the service asks for summaries |
+| `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI` | Where it gets a token for itself |
+| `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_FRAUD_CLIENT_SECRET` | The secret for that. In Compose it is `CASE_SERVICE_CLIENT_SECRET` |
 
-Without the first two the service does not start.
+Without the first two or the last three the service does not start. Keycloak and fraud themselves may be down.
+
+**The service's own login is only for asking fraud.** Spring fetches the token, keeps it in memory and replaces it before it expires. After a `401` from fraud the token is thrown away, and the next try gets a new one. This opens no new way to log in here.
 
 ## How a case opens
 
@@ -158,15 +178,17 @@ docker compose exec -T postgres psql -U case_user -d case_db -c "
 | `OPEN_CASE` | `OPENED` or `REPLAYED` | `fraud-service` |
 | `READ_CASE` | `ALLOWED`, or `REFUSED` with `CASE_NOT_FOUND` | The analyst's user ID |
 | `RESOLVE_CASE` | `APPROVED`, `REJECTED` or `REPLAYED`, or `REFUSED` with `CASE_NOT_FOUND` or `ALREADY_RESOLVED` | The analyst's user ID |
+| `ADD_SUMMARY` | `ADDED` | `case-service` |
 | `READ_EVENT` | `REFUSED` with the reason and `event_position` | `case-service` |
 | `LIST_CASES`, `READ_CASE`, `RESOLVE_CASE` or `OTHER` | `REFUSED` with `WRONG_ROLE` or `CONFLICTING_ROLES` | The caller's user ID |
 
 - **Reading a case is recorded before it is shown**, because staff then see someone else's payment. If the entry cannot be saved, the answer is `500` and not the case.
 - A decision and its entry are saved together. If the entry cannot be saved, nothing is decided.
+- A summary and its entry are saved together too. The entry never holds the text.
 - A refusal that cannot be recorded is also a `500`, never access.
 - Entries about an existing case carry the payment's correlation ID, so everything about one payment can be found together.
 - `READ_EVENT` is an event that was set aside. Its `entity_id` is calculated from the position, because the event may have no readable ID. An event that is still being tried again is only in the technical log.
-- Not in it: the list, malformed input, and requests without a valid token. Those go to the technical log.
+- Not in it: the list, malformed input, requests without a valid token, tries that gave no summary, and the deletion of old summaries. Those go to the technical log.
 - Triggers refuse changes to `audit_log`. They stop mistakes, not an attacker with the service's password: `case_user` owns the table, so it could remove the triggers.
 
 ## Build and test

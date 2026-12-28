@@ -69,6 +69,14 @@ Then add the demo customers again with the `psql` command above. A new installat
 
 **Once, if you started SafeSend before it had a web app**, import the login settings again with the three commands in `infra/keycloak/README.md`. Until then the login page keeps its old look, and logging out can end on an error page. Everyone must log in again. Payments and cases stay.
 
+**Once, if you started SafeSend before held payments had a summary**, do these in order:
+
+1. Add the line `CASE_SERVICE_CLIENT_SECRET=` with a secret of your own to `.env`. `.env.example` explains it. Without it, every `docker compose` command stops with an error.
+2. Run the two commands above.
+3. Import the login settings again with the three commands in `infra/keycloak/README.md`. Everyone must log in again. Payments and cases stay.
+
+Until step 3, payments are held and decided as before, but no case gets a summary. The log of the case service then says `Keycloak gave no token`. After the import, open cases get their summary by themselves within a few minutes.
+
 ## Choose the fraud rules
 
 SafeSend starts in `SHADOW`: the old rule decides, and the new rules only watch. So no payment ends differently, and `analyst1` can see under "Comparison" where the two differ.

@@ -17,6 +17,17 @@ spring:
     deserialization:
       # A misspelt or unknown field in a request is an error, not something to ignore.
       fail-on-unknown-properties: true
+  security:
+    oauth2:
+      client:
+        registration:
+          # This service's own login, for asking fraud. The secret and Keycloak's address come from the environment.
+          fraud:
+            provider: keycloak
+            client-id: case-service
+            authorization-grant-type: client_credentials
+            # In the form. In a header, Spring and Keycloak could read special characters in the secret differently.
+            client-authentication-method: client_secret_post
   jpa:
     open-in-view: false
     hibernate:
@@ -56,6 +67,12 @@ springdoc:
 cases:
   relay:
     delay: 500ms
+  summaries:
+    fraud-url: ${FRAUD_URL}
+    # How often to look for open cases without a summary.
+    delay: 2s
+    # For fraud's whole answer. Fetching a token before it can take 5 seconds more, so one try takes at most 30.
+    time-limit: 25s
 
 management:
   endpoints:

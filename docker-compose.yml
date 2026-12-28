@@ -155,6 +155,7 @@ services:
       # Fill the placeholders in the realm file.
       DEMO_CUSTOMER_PASSWORD: ${DEMO_CUSTOMER_PASSWORD:?is required, see .env.example}
       DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:?is required, see .env.example}
+      CASE_SERVICE_CLIENT_SECRET: ${CASE_SERVICE_CLIENT_SECRET:?is required, see .env.example}
     volumes:
       - ./infra/keycloak/safesend-realm.json:/opt/keycloak/data/import/safesend-realm.json:ro
       # The colours of the login page.
@@ -214,7 +215,12 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8080/auth/realms/safesend
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/certs
+      # For asking fraud for a summary, this service logs in at Keycloak itself.
+      FRAUD_URL: http://fraud:8000
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/safesend/protocol/openid-connect/token
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_FRAUD_CLIENT_SECRET: ${CASE_SERVICE_CLIENT_SECRET:?is required, see .env.example}
     # Not Kafka and not Keycloak, for the same reasons as the wallet. Analysts can decide while Kafka is down.
+    # Not fraud either: a case opens and is decided without a summary.
     depends_on:
       postgres:
         condition: service_healthy
@@ -232,7 +238,7 @@ services:
 
   fraud:
     build: ./fraud-service
-    # "services" only for the comparison, which the gateways fetch here.
+    # "services" for the comparison, which the gateways fetch here, and the summaries, which the case service fetches.
     networks: [services, data]
     environment:
       # "-" and not ":-", so an empty value reaches the service, which refuses it, and never quietly means SHADOW.
