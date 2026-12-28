@@ -87,7 +87,14 @@ def test_a_score_of_zero_is_a_score():
 @pytest.mark.parametrize(("history", "text"), [
     (SenderHistory(0, Decimal(0), False, 0, 0), "the sender had no automatically approved payments."),
     (SenderHistory(1, Decimal("0.10"), False, 0, 0),
-     "the sender had 1 automatically approved payment with a total of 0.10 USD, but none to this recipient."),
+     "the sender had 1 automatically approved payment with a total of 0.10 USD, but not to this recipient."),
+    (SenderHistory(1, Decimal("100.00"), True, 0, 0),
+     "the sender had 1 automatically approved payment with a total of 100.00 USD, and it went to this recipient."),
+    (SenderHistory(2, Decimal("0.30"), False, 0, 0),
+     "the sender had 2 automatically approved payments with a total of 0.30 USD, but none to this recipient."),
+    (SenderHistory(2, Decimal("0.30"), True, 0, 0),
+     "the sender had 2 automatically approved payments with a total of 0.30 USD, at least one of them to this "
+     "recipient."),
 ])
 def test_describes_a_short_history(history: SenderHistory, text: str):
     assert plain_summary(replace(FACTS, history=history)).what_happened.endswith(text)
