@@ -1,25 +1,21 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.controller.bearer_token import bearer_token
 from app.dto.comparison_response import ComparisonResponse
 from app.dto.problem import Problem
 
 router = APIRouter()
 
-# Only takes the token out of its header. auto_error=False leaves the answer without one to us.
-_bearer = HTTPBearer(scheme_name="token", bearerFormat="JWT", auto_error=False)
 _ERRORS = {
     401: "No valid access token", 403: "Not an analyst, or also a customer", 500: "Unexpected error",
     503: "The login or the comparison cannot be checked right now",
 }
 
 
-async def only_analysts(
-    request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
-) -> None:
-    await request.app.state.access.require_analyst(credentials.credentials if credentials else None)
+async def only_analysts(request: Request, token: Annotated[str | None, Depends(bearer_token)]) -> None:
+    await request.app.state.access.require_analyst(token)
 
 
 @router.get(

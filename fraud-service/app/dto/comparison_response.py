@@ -2,31 +2,25 @@
 from datetime import datetime
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
-
 from app.domain.comparison import Comparison, Disagreement
 from app.domain.money import CURRENCY
+from app.dto.camel_json import CamelJson
 from app.enums.decision import Decision
 from app.enums.mode import Mode
 
 
-class _Json(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True)
-
-
-class NotComparedResponse(_Json):
+class NotComparedResponse(CamelJson):
     only_old_rule: int
     new_rules_failed: int
 
 
-class PairResponse(_Json):
+class PairResponse(CamelJson):
     old_decision: Decision
     new_decision: Decision
     count: int
 
 
-class DisagreementResponse(_Json):
+class DisagreementResponse(CamelJson):
     decided_at: datetime
     # Text, because a number in JSON is a float for most readers.
     amount: str
@@ -46,7 +40,7 @@ class DisagreementResponse(_Json):
             new_reasons=list(row.new_reasons), final_decision=row.final_decision)
 
 
-class ComparisonResponse(_Json):
+class ComparisonResponse(CamelJson):
     mode: Mode
     total: int
     compared: int

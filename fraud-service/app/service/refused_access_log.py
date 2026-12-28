@@ -11,3 +11,7 @@ class RefusedAccessLog(Protocol):
         Raises RefusalNotRecorded if that is not possible.
         """
         ...
+
+    async def add_refused_summary(self, user_id: UUID, reason: AccessRefusal) -> None:
+        """The same for a caller that was not allowed to ask for a summary."""
+        ...
