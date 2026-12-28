@@ -16,6 +16,7 @@ from tests.conftest import free_port
 from tests.world import eventually
 
 COMPARISON = "/api/fraud/comparison"
+SUMMARIES = "/api/fraud/summaries"
 
 
 @dataclass(frozen=True)
@@ -35,15 +36,15 @@ class Web:
     port: int
 
     async def call(self, path: str = COMPARISON, method: str = "GET", token: str | None = None,
-                   **headers: str) -> Answer:
+                   body: bytes | None = None, **headers: str) -> Answer:
         if token is not None:
             headers["Authorization"] = f"Bearer {token}"
-        return await asyncio.to_thread(self._call, method, path, headers)
+        return await asyncio.to_thread(self._call, method, path, headers, body)
 
-    def _call(self, method: str, path: str, headers: dict[str, str]) -> Answer:
+    def _call(self, method: str, path: str, headers: dict[str, str], body: bytes | None) -> Answer:
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
         try:
-            connection.request(method, path, headers=headers)
+            connection.request(method, path, body, headers)
             response = connection.getresponse()
             return Answer(response.status, response.headers, response.read().decode())
         finally:

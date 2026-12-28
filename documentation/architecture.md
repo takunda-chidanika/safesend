@@ -54,7 +54,7 @@ fraud-service/app/
   repository/         PostgreSQL access, with migrations/ inside
   messaging/          Kafka consumer and publisher
   client/             calls to other systems, such as Keycloak
-  config/             settings and logging
+  config/             settings, logging and the daily job
   exception/          turns errors into problem details
 fraud-service/tests/
 ```

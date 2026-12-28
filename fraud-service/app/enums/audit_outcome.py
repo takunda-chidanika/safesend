@@ -7,3 +7,4 @@ class AuditOutcome(StrEnum):
     BLOCK = "BLOCK"
     REPUBLISHED = "REPUBLISHED"
     REFUSED = "REFUSED"
+    WRITTEN = "WRITTEN"

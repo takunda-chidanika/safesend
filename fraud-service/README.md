@@ -69,6 +69,26 @@ Each call needs an access token from Keycloak. PyJWT checks it, and we have no t
 
 The reasons are in `documentation/adr/0013-comparing-the-fraud-rules.md`.
 
+## The summary of a held payment
+
+`POST /api/fraud/summaries` with `{"transferId": "..."}` answers with a short text for the analyst: what happened, why, and what to look at. The rules in `app/domain/case_summary.py` put it together, without an AI. It never says what to decide.
+
+- **Only for our own services:** the token needs the role `internal`, without `customer` or `analyst`. The gateway has no route to this address.
+- **Only the reasons that really decided** are in it. In `SHADOW` that is the old check, which has no score.
+- **The history is the one of that moment.** The query is the one of scoring, but it ends where this payment was decided (`decided_at`). Later payments change nothing.
+- **"Automatically approved"** means approved by this service. It does not know which held payments a person released later.
+- **Written once:** `summaries` has one row per payment, saved in one transaction with its audit entry. If two requests arrive at the same moment, PostgreSQL lets one save, and both get that summary.
+- **Deleted after 30 days** by a job that runs a minute after the start and then daily, so a row can be up to a day older. After a failure it tries again in an hour. The audit log stays.
+- **Scoring does not wait for it:** summaries have two database connections of their own, and each step gives up after 3 seconds.
+
+| Answer | When |
+|---|---|
+| `400` | The body is not exactly the agreed one |
+| `401` | No valid token |
+| `403` | Wrong role, or also a customer or an analyst. This is in the audit log |
+| `404` | The payment is unknown, or was never held for review |
+| `503` | Keycloak's keys or the database cannot be reached, or a refusal could not be recorded |
+
 ## What happens to each event
 
 1. Check it against the contract.
@@ -123,6 +143,7 @@ Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with 
 - The `REPUBLISHED` row is written after publishing. If it cannot be written, the event is tried again.
 - An event that is set aside adds `REFUSED` with the action `READ_EVENT` and the reason. `event_position` holds its place, for example `transfer.requested/3/17`, and is unique.
 - A person who may not read the comparison adds `REFUSED` with the action `READ_COMPARISON`, their own ID and `WRONG_ROLE` or `CONFLICTING_ROLES`.
+- A summary adds `WRITTEN` with the action `WRITE_SUMMARY`, the ID of the service that asked and the correlation ID of the payment. A refused request for one adds `REFUSED`, like a refused comparison. Reading a saved summary again adds nothing.
 - An event that is still being retried is only in the technical log, because nothing has been done yet.
 - Triggers refuse changes. They stop mistakes, not an attacker with the service's password: `fraud_user` owns the table, so it could remove the triggers.
 
@@ -140,13 +161,13 @@ The same as in the Java services. Start reading at `app/service/impl/score_trans
 
 | Folder | Holds |
 |---|---|
-| `controller/`, `dto/`, `exception/` | `/health` and `/api/fraud/comparison`, the JSON, and the error answers |
+| `controller/`, `dto/`, `exception/` | `/health`, `/api/fraud/comparison` and `/api/fraud/summaries`, the JSON, and the error answers |
 | `client/` | Fetching Keycloak's keys, and checking tokens with them |
 | `service/` | Interfaces, written as `typing.Protocol`, with the implementation in `impl/` |
-| `domain/`, `enums/` | The old rule, the new rules, money and transfers, in plain Python |
+| `domain/`, `enums/` | The old rule, the new rules, the words of the summary, money and transfers, in plain Python |
 | `repository/` | PostgreSQL, and the SQL files in `migrations/` |
 | `messaging/` | The Kafka consumer and publisher |
-| `config/` | Settings and logging. `main.py` wires everything together |
+| `config/` | Settings, logging and the daily job. `main.py` wires everything together |
 
 ## Build and test
 

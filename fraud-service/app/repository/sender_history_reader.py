@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 import asyncpg
@@ -26,6 +27,9 @@ READ_HISTORY = """
     FROM transfer_history JOIN decisions USING (transfer_id)
     WHERE sender_account_id = $1
 """
+# The same history for a payment of the past: only what was saved before it ($8). Scoring saw exactly that, because it
+# handles one payment of a sender at a time. The time of the event would be wrong here, because events can arrive late.
+READ_PAST_HISTORY = READ_HISTORY + "AND decided_at < $8"
 
 
 async def lock_sender(connection: asyncpg.Connection, sender_account_id: UUID) -> None:
@@ -38,14 +42,24 @@ async def lock_sender(connection: asyncpg.Connection, sender_account_id: UUID) -
 
 
 async def read_history(connection: asyncpg.Connection, request: ScoreRequest) -> SenderHistory:
+    return SenderHistory(**await connection.fetchrow(READ_HISTORY, *_parameters(request)))
+
+
+async def read_past_history(
+    connection: asyncpg.Connection, request: ScoreRequest, decided_at: datetime
+) -> SenderHistory:
+    """The history as it was when this payment was decided. Later payments are not in it."""
+    return SenderHistory(**await connection.fetchrow(READ_PAST_HISTORY, *_parameters(request), decided_at))
+
+
+def _parameters(request: ScoreRequest) -> tuple[UUID | datetime | Decimal, ...]:
     transfer = request.transfer
-    row = await connection.fetchrow(
-        READ_HISTORY, transfer.sender_account_id, transfer.recipient_account_id,
+    return (
+        transfer.sender_account_id, transfer.recipient_account_id,
         # The time of the event, not the clock. Payments that waited during an outage did not happen all at once.
         _move(request.occurred_at, -VELOCITY_WINDOW), _move(request.occurred_at, -NEAR_LIMIT_WINDOW),
         _move(request.occurred_at, CLOCK_DIFFERENCE), NEAR_LIMIT_LOWEST, NEAR_LIMIT_HIGHEST,
     )
-    return SenderHistory(**row)
 
 
 def _move(time: datetime, by: timedelta) -> datetime:

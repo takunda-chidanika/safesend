@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.domain.errors import (
-    AccessRefused, ComparisonUnavailable, NotLoggedIn, RefusalNotRecorded, TokenCheckUnavailable, TokenRefused,
+    AccessRefused, BadRequest, ComparisonUnavailable, NotLoggedIn, RefusalNotRecorded, SummaryNotFound,
+    SummaryUnavailable, TokenCheckUnavailable, TokenRefused,
 )
 from app.dto.problem import Problem
 
@@ -29,6 +30,10 @@ _ANSWERS: dict[type[Exception], tuple[HTTPStatus, str, dict[str, str]]] = {
     RefusalNotRecorded: (HTTPStatus.SERVICE_UNAVAILABLE, "This is not possible right now. Try again later.", {}),
     ComparisonUnavailable: (
         HTTPStatus.SERVICE_UNAVAILABLE, "The comparison is not available right now. Try again later.", {}),
+    BadRequest: (HTTPStatus.BAD_REQUEST, "The body must be JSON with a transferId and nothing else", {}),
+    SummaryNotFound: (HTTPStatus.NOT_FOUND, "There is no held payment with this ID", {}),
+    SummaryUnavailable: (
+        HTTPStatus.SERVICE_UNAVAILABLE, "The summary is not available right now. Try again later.", {}),
 }
 _FRAMEWORK_DETAILS = {
     HTTPStatus.NOT_FOUND: "There is nothing at this address",

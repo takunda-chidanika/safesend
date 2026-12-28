@@ -16,6 +16,18 @@ class ComparisonUnavailable(Exception):
     """The database did not give the comparison in time. Trying again later can help."""
 
 
+class SummaryUnavailable(Exception):
+    """The database did not read or save the summary in time. Trying again later can help."""
+
+
+class SummaryNotFound(Exception):
+    """The payment is unknown, or was never held for review."""
+
+
+class BadRequest(Exception):
+    """The body of the call is not what was agreed."""
+
+
 class NotLoggedIn(Exception):
     """The caller sent no token."""
 
