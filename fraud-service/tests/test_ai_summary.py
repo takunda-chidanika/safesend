@@ -33,7 +33,7 @@ from tests.keycloak import LocalKeycloak, local_keycloak
 from tests.test_database import migrate_only
 from tests.test_summaries_api import ask, body, service_token
 from tests.test_summary_store import BEFORE_005, MOMENT, NOW, SERVICE, counts, facts, score
-from tests.web import serving
+from tests.web import SUMMARIES, serving
 from tests.world import World, eventually
 
 
@@ -215,7 +215,7 @@ async def test_the_limit_includes_waiting_for_the_turn(saved: asyncpg.Pool, monk
 
 
 def test_the_answer_comes_well_before_the_case_service_gives_up():
-    """It waits for 30 seconds. After the call there are two steps in the database, of at most 3 seconds each."""
+    """It waits for 25 seconds. After the call there are only two steps in the database, which are normally short."""
     assert ai_service.AI_SECONDS == 20
     assert 0 < ai_service.MIN_CALL_SECONDS < ai_service.AI_SECONDS
 
@@ -322,6 +322,32 @@ async def test_payments_are_scored_while_the_ai_hangs(world: World, keycloak: Lo
         assert not call.done(), "the payment had to wait for the AI"
         ai.closed.set()
         assert (await call).json["writtenBy"] == "RULES"
+
+
+async def test_a_summary_is_saved_also_if_the_caller_has_given_up(
+    settings: Settings, saved: asyncpg.Pool, keycloak: LocalKeycloak, ai: AiServer
+):
+    """So the case service gets it when it asks again."""
+    ai.replies = [Reply(hangs=True)]
+    _, _, transfer_id = await held(saved)
+    async with serving(replace(settings, jwt_keys_url=keycloak.keys_url, openai_api_key=KEY)) as web:
+        _, writer = await asyncio.open_connection("127.0.0.1", web.port)
+        content = body(transfer_id)
+        writer.write(f"POST {SUMMARIES} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {service_token(keycloak)}\r\n"
+                     f"Content-Length: {len(content)}\r\n\r\n".encode() + content)
+
+        async def is_asking() -> bool:
+            return len(ai.received) == 1
+
+        async def is_saved() -> bool:
+            return await counts(saved) == (1, 1)
+
+        await eventually(is_asking)
+        writer.close()
+        await writer.wait_closed()
+        await asyncio.sleep(0.2)
+        ai.closed.set()
+        await eventually(is_saved)
 
 
 # --- Gone within 30 days, and migration 006

@@ -106,7 +106,7 @@ So they agree on 5 and differ on 6. The script first gives customer 1 four accou
 
 The summary of a held payment is put together from the rules, without an AI. An AI from OpenAI can write it instead. It never decides anything, and after any problem the plain summary is used.
 
-**It has not been tried with the real AI yet.** So first run the 10 cases as in `fraud-service/evaluation/README.md`, and only switch it on if all 10 pass. Each call costs money. The amount, score, rules and history totals of a held payment then leave your computer, but no names, IDs or account numbers. OpenAI can keep them for up to 30 days, in its logs against abuse.
+**It has not been tried with the real AI yet.** So first run the 10 cases as in `fraud-service/evaluation/README.md`, and only switch it on if all 10 pass. Each call costs money. The amount, score, rules and history totals of a held payment then leave your computer, but no names, IDs or account numbers. When its documentation was read on 28 December 2026, OpenAI did not use such data for training by default, and kept it for up to 30 days in its logs against abuse. **Read its current terms on storage and training first**, because they can change.
 
 Put your own key into `.env` as `OPENAI_API_KEY`, never into a chat or a commit. If your shell already has a variable with this name, Compose uses that one instead. Then:
 

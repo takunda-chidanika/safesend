@@ -52,9 +52,13 @@ async def ask(ai: AiServer) -> ModelAnswer:
 async def test_exactly_this_leaves_the_service(ai: AiServer, monkeypatch: pytest.MonkeyPatch):
     # Settings that the library would read by itself. None of them may change where the data goes.
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:1")
-    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-    monkeypatch.setenv("OPENAI_ORG_ID", "org-marker")
-    monkeypatch.setenv("OPENAI_PROJECT_ID", "project-marker")
+    for name in ("HTTP_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    for name in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "OPENAI_WEBHOOK_SECRET"):
+        monkeypatch.setenv(name, "other-marker")
+    monkeypatch.setenv(
+        "OPENAI_CUSTOM_HEADERS",
+        "Authorization: Bearer other\nX-Marker: x\nOpenAI-Organization: other\nUser-Agent: other")
 
     answer = await ask(ai)
 

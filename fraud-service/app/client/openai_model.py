@@ -27,6 +27,10 @@ class OpenAiModel:
             api_key=key, base_url=address or ADDRESS, timeout=timeout, max_retries=1,
             http_client=openai.DefaultAsyncHttpxClient(timeout=timeout, trust_env=False, follow_redirects=False))
         self._client.organization = self._client.project = None
+        # It has also read OPENAI_CUSTOM_HEADERS, which could replace our key. There is no public way to switch that
+        # off: default_headers only adds to it, and a copy of the client reads it again. The test of the exact request
+        # notices if a new version of the library changes this.
+        self._client._custom_headers = {}
         # The library loads this part only when it is first used. Now, so that no payment has to wait for it later.
         self._responses = self._client.responses
 

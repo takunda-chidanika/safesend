@@ -235,9 +235,11 @@ check_compose() {
 # The file is named, so that somebody's own COMPOSE_FILE setting does not change what is checked.
 docker compose -f docker-compose.yml --profile '*' config --format json 2> /dev/null | check_compose || failed=1
 echo "     With docker-compose.ai.yml:"
-# A made-up key. It replaces a real one here, so a real one never gets into the check.
-OPENAI_API_KEY=not-a-key docker compose -f docker-compose.yml -f docker-compose.ai.yml --profile '*' config --format json \
-  2> /dev/null | check_compose with-ai || failed=1
+# Both, so that the check sees what the second file changes. With a made-up key, so a real one never gets into the check.
+for files in '-f docker-compose.yml' '-f docker-compose.yml -f docker-compose.ai.yml'; do
+  # Without quotes on purpose, to get separate arguments.
+  OPENAI_API_KEY=not-a-key docker compose $files --profile '*' config --format json 2> /dev/null
+done | check_compose with-ai || failed=1
 theme=web/src/theme/_theme.scss
 [ -f "$theme" ] || theme=documentation/templates/web/_theme.scss
 echo "     The colours of the web app are read from $theme"

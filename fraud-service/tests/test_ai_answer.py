@@ -135,11 +135,33 @@ def test_accepts_the_numbers_that_were_sent(text: str):
     # In words.
     "The sender made five payments.", "The sender made seven payments.", "Only ONE payment came before.",
     "It was the third payment.", "It was their first payment.", "It is twice the average.", "It is half of it.",
-    "There were twenty-five.", "It was the twentieth.", "It was a trillion.", "There were a dozen.", "It is tenfold.", "There were zero.",
+    "There were twenty-five.", "It was the twentieth.", "It was a trillion.", "There were a dozen.",
+    "It is tenfold.", "There were zero.",
 ])
 def test_refuses_a_number_that_was_not_sent(text: str):
     for answer in anywhere(text):
         assert refusal(answer) is AiResult.INVENTED_NUMBER, text
+
+
+# No rule here speaks about minutes or hours, so 10 and 24 are only in the names of the fields.
+QUIET = replace(FACTS, reasons=(Reason.NEW_RECIPIENT,))
+
+
+@pytest.mark.parametrize("text", [
+    "The sender made 24 payments.", "The sender made 10 payments.", "The score is 10.", "It was 24 USD.",
+    "Within 24 minutes there were 3 others.", "Within 10 hours there were 3 others.", "Within 5,10 minutes.",
+    "Within 110 minutes.", "Within 10 days.", "Within 10 minutes there were 24 others.",
+])
+def test_a_number_in_the_name_of_a_field_is_not_a_fact(text: str):
+    assert refusal(good_text(QUIET, whatHappened=text), QUIET) is AiResult.INVENTED_NUMBER
+
+
+@pytest.mark.parametrize("text", [
+    "Within 10 minutes there were 3 others.", "In the 24 hours before, there were 2.", "A 10-minute period",
+    "A 24-hour period",
+])
+def test_the_two_periods_of_the_history_may_be_named(text: str):
+    read_answer(good_text(QUIET, whatHappened=text), QUIET)
 
 
 @pytest.mark.parametrize("text", [

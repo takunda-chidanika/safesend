@@ -1,11 +1,12 @@
 """Checks the design in docker-compose.yml: one published port, who is on which network (ADR 0007), and that
 the fraud rules start in SHADOW (ADR 0008).
 
-Arguments: the path of docker-compose.yml, and "with-ai" if the input also contains docker-compose.ai.yml, which may
-add one way out for fraud and nothing else (ADR 0014).
-Input: docker compose --profile '*' config --format json. The input holds passwords, so this prints only the names of
-services, networks and one setting, port numbers and how FRAUD_MODE is written in the file. Works without starting
-anything, so it also protects CI.
+Arguments: the path of docker-compose.yml, and "with-ai" to check docker-compose.ai.yml, which may add one way out and the
+key for fraud, and nothing else (ADR 0014).
+Input: docker compose --profile '*' config --format json. With "with-ai" two of them, one after the other: first without
+docker-compose.ai.yml, then with it. The input holds passwords, so this prints only the names of services, networks and
+settings, port numbers and how FRAUD_MODE is written in the file. Works without starting anything, so it also protects
+CI.
 """
 import json
 import re
@@ -37,9 +38,31 @@ def check(passed, good, problem):
     failed = failed or not passed
 
 
+def read_all(text):
+    """Every JSON document in the text, which stand one after the other."""
+    found = []
+    while text := text.lstrip():
+        document, end = json.JSONDecoder().raw_decode(text)
+        found.append(document)
+        text = text[end:]
+    return found
+
+
+def differences(before, after, name=""):
+    """The names of all settings that differ, never their values."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        return [found for key in sorted(before.keys() | after.keys())
+                for found in ([f"{name}{key}"] if (key in before) != (key in after)
+                              else differences(before[key], after[key], f"{name}{key}."))]
+    # The type too, because Python says that 1 == True.
+    return [] if type(before) is type(after) and before == after else [name.rstrip(".")]
+
+
 try:
-    config = json.load(sys.stdin)
+    *earlier, config = read_all(sys.stdin.read())
 except ValueError:
+    earlier, config = [], {}
+if len(earlier) != WITH_AI or not all(document.get("services") for document in (*earlier, config)):
     sys.exit("FAIL docker compose config gave no readable answer")
 services, networks = config.get("services", {}), config.get("networks", {})
 
@@ -77,6 +100,18 @@ check(ways_out.get("fraud") == (["internet"] if WITH_AI else []),
 key_holders = sorted(name for name, service in services.items() if "OPENAI_API_KEY" in (service.get("environment") or {}))
 check(key_holders == (["fraud"] if WITH_AI else []), f"the key of the AI goes to: {', '.join(key_holders) or 'nobody'}",
       f"the key of the AI may go only to fraud, and only with the AI, but goes to: {', '.join(key_holders) or 'nobody'}")
+
+if WITH_AI:
+    allowed = {"networks.internet", "services.fraud.environment.OPENAI_API_KEY", "services.fraud.networks.internet"}
+    found = set(differences(earlier[0], config))
+    check(found == allowed, "docker-compose.ai.yml changes only the key and the network internet, for fraud",
+          f"docker-compose.ai.yml changes too much: {', '.join(sorted(found - allowed)) or 'nothing'}, "
+          f"and lacks: {', '.join(sorted(allowed - found)) or 'nothing'}")
+    # Without options, such as an outside network or a fixed address. Compose always adds the name.
+    options = {key for key, value in (networks.get("internet") or {}).items() if value and key != "name"}
+    options |= set((services.get("fraud", {}).get("networks") or {}).get("internet") or {})
+    check(not options, "the network internet has no options",
+          f"the network internet has options: {', '.join(sorted(options))}")
 
 # From the file itself, because the resolved text does not tell a default from somebody's own setting, which is allowed.
 # "-" and not ":-", so that an empty setting reaches the service, which refuses it.

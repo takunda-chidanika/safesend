@@ -110,10 +110,12 @@ It is off, and without `OPENAI_API_KEY` its library is not even loaded. **It has
 | `UNREADABLE`, `OUTSIDE_LIMITS` | Not the agreed form. Too long, too many points, or an empty part |
 | `WRONG_RULES` | A rule is missing, invented or doubled |
 | `NOT_PLAIN_TEXT` | A link, HTML, Markdown, a line break or anything outside ASCII |
-| `INVENTED_NUMBER` | A number that was not sent, a percentage, or a number as a word, even "one" |
+| `INVENTED_NUMBER` | A number that is not in the values that were sent, a percentage, or a number as a word, even "one" |
 | `ADVICE` | Words such as approve, reject, should or suspicious. Only "automatically approved payments" and "never approved automatically" are allowed |
 
-- **What the checks cannot see:** a number that was sent but is used for the wrong thing, words such as "no" or "many", and a wrong statement or advice in words that are not on the lists. So the screen must show the rules beside the text.
+- **What the checks cannot see:** a number that was sent but is used for the wrong thing, words such as "no" or "many", and a wrong statement or advice in words that are not on the lists. So the case page shows the rules beside the text, in a part of its own.
+- **If the caller gives up**, the summary is still saved, and the next request gets it. The case service waits 25 seconds and asks again later.
+- **Variables that the library reads by itself**, such as `OPENAI_BASE_URL` or `OPENAI_CUSTOM_HEADERS`, do not change what is sent, where to, or with which key. A test sets them.
 - **If the service stops during a call**, there is no record of that call.
 - **The daily job** deletes the records after 29 days, like the summaries, also when the AI is off again.
 - **The log** has only the kind of a problem. The text of a library's error can repeat a part of the key.

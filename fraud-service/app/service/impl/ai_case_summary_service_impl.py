@@ -11,7 +11,8 @@ from app.service.summary_model import SummaryModel
 from app.service.summary_store import SummaryStore
 
 # From the start of the request to the end of the call, with the wait for the turn and one repeat. Afterwards there are
-# only two short steps in the database. The case service gives up after 30 seconds.
+# only two short steps in the database. The case service waits 25 seconds for the answer. If a slow database makes it
+# later than that, the summary is still saved, and the case service gets it when it asks again.
 AI_SECONDS = 20
 # With less time left there is no call, because it would probably be paid for and then cut off.
 MIN_CALL_SECONDS = 5

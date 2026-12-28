@@ -1,11 +1,12 @@
 """The checks on a text from the AI. They rather refuse a good text than accept a wrong one, and never repair it.
 
 What they cannot see: a number that was sent but is used for the wrong thing, words such as "no", "many" or "both", and
-a wrong statement or advice in words that are not on the lists. So the screen shows the rules beside the text.
+a wrong statement or advice in words that are not on the lists. So the case page shows the rules beside the text.
 """
 import json
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -33,6 +34,9 @@ _OTHER_NUMBER = re.compile(
     r"|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|[a-z]+(?:teenth|tieth)"
     r"|hundred(?:s|th)?|thousand(?:s|th)?|[a-z]*illion(?:s|th)?|dozens?|couple|pair|half|quarter"
     r"|once|twice|thrice|single|double|triple|[a-z]+fold)\b", re.IGNORECASE)
+
+# The history counts payments in these two periods. Their numbers are only in the names of the fields that are sent.
+_PERIOD = re.compile(r"(?<![0-9.,])(?:10[ -]minutes?|24[ -]hours?)\b", re.IGNORECASE)
 
 # The rules themselves use these two. They speak about earlier payments and never about this one.
 _ABOUT_EARLIER_PAYMENTS = re.compile(
@@ -94,8 +98,8 @@ def read_answer(text: str, facts: CaseFacts) -> CaseSummary:
     texts = (what_happened, *(reason.explanation for reason in reasons), *what_to_check)
     if not all(_is_plain(part) for part in texts):
         raise AnswerRefused(AiResult.NOT_PLAIN_TEXT)
-    sent = {_value(number) for number in _NUMBER.findall(prompt_input(facts))} - {None}
-    if any(_OTHER_NUMBER.search(part) or not _numbers(part) <= sent for part in texts):
+    sent = _numbers(" ".join(_values(json.loads(prompt_input(facts))))) - {None}
+    if any(_OTHER_NUMBER.search(part) or not _numbers(_PERIOD.sub(" ", part)) <= sent for part in texts):
         raise AnswerRefused(AiResult.INVENTED_NUMBER)
     if any(_ADVICE.search(_ABOUT_EARLIER_PAYMENTS.sub(" ", part)) for part in texts):
         raise AnswerRefused(AiResult.ADVICE)
@@ -127,6 +131,19 @@ def _is_plain(text: str) -> bool:
     # Only ASCII, so no letter can look like another one and nothing invisible gets through. isprintable() refuses
     # line breaks and control characters.
     return text.isascii() and text.isprintable() and not text.isspace() and not _NOT_PLAIN.search(text)
+
+
+def _values(sent: object) -> Iterator[str]:
+    """Every value inside the JSON as text, without the names of the fields."""
+    match sent:
+        case dict():
+            for value in sent.values():
+                yield from _values(value)
+        case list():
+            for value in sent:
+                yield from _values(value)
+        case _:
+            yield str(sent)
 
 
 def _numbers(text: str) -> set[Decimal | None]:
