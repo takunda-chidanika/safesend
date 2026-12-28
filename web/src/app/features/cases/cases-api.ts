@@ -26,7 +26,17 @@ export interface OpenCases {
   readonly hasMore: boolean;
 }
 
-/** The last three are null while the case is open. */
+/** What the fraud service says about a held payment. All of it is plain text. */
+export interface PaymentSummary {
+  /** `RULES` or `AI`. Anything else is shown as AI, the more careful of the two. */
+  readonly writtenBy: string;
+  readonly whatHappened: string;
+  readonly reasons: readonly { readonly code: string; readonly explanation: string }[];
+  readonly whatToCheck: readonly string[];
+  readonly createdAt: string;
+}
+
+/** `resolvedAt`, `resolvedBy` and `note` are null while the case is open. */
 export interface CaseDetails extends CaseSummary {
   readonly transferId: string;
   readonly senderAccountId: string;
@@ -35,6 +45,8 @@ export interface CaseDetails extends CaseSummary {
   readonly resolvedAt: string | null;
   readonly resolvedBy: string | null;
   readonly note: string | null;
+  /** Null when there is none. An older case service does not send it at all. */
+  readonly summary?: PaymentSummary | null;
 }
 
 export interface ResolveRequest {

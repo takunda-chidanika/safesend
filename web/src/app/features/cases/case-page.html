@@ -54,6 +54,45 @@
     </dl>
   </section>
 
+  <section class="card summary">
+    <h2>Summary</h2>
+
+    @if (found.summary; as summary) {
+      <p class="written-by">
+        @if (summary.writtenBy === 'RULES') {
+          Put together from the reasons, without AI.
+        } @else {
+          Written by AI. It can be wrong. You decide.
+        }
+      </p>
+      <h3>What happened</h3>
+      <p>{{ summary.whatHappened }}</p>
+      @if (explained().length) {
+        <h3>The rules, explained</h3>
+        <ul>
+          @for (reason of explained(); track $index) {
+            <li>
+              <strong>{{ reason.rule }}</strong>
+              <div>{{ reason.explanation }}</div>
+            </li>
+          }
+        </ul>
+      }
+      @if (summary.whatToCheck.length) {
+        <h3>What to check</h3>
+        <ul>
+          @for (point of summary.whatToCheck; track $index) {
+            <li>{{ point }}</li>
+          }
+        </ul>
+      }
+    } @else if (open()) {
+      <p>The summary is not ready. You can decide without it.</p>
+    } @else {
+      <p>There is no summary for this case.</p>
+    }
+  </section>
+
   <section class="card">
     <h2>IDs</h2>
     <dl>
