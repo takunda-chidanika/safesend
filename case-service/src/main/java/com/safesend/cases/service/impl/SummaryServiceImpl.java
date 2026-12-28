@@ -28,8 +28,9 @@ class SummaryServiceImpl implements SummaryService {
 
     /**
      * The privacy notice promises up to 30 days. With 30 here, a summary would stay longer whenever the job is late or
-     * fails. The day between leaves time for many more tries. This is the age of the case, which is never younger than its summary. The same limit decides which
-     * cases are asked for, so a deleted summary is never asked for again. Fraud also uses 29 days.
+     * fails. The day between leaves time for many more tries. This is the age of the case, which is never younger than
+     * its summary. The same limit decides which cases are asked for, so a deleted summary is never asked for again.
+     * Fraud also uses 29 days.
      */
     private static final Duration KEPT_FOR = Duration.ofDays(29);
     private static final String ACTOR = "case-service";
