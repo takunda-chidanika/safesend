@@ -4,6 +4,7 @@ import com.safesend.cases.domain.AuditEntry;
 import com.safesend.cases.domain.CaseNote;
 import com.safesend.cases.domain.CaseRefused;
 import com.safesend.cases.domain.ReviewCase;
+import com.safesend.cases.domain.Summary;
 import com.safesend.cases.dto.CaseResponse;
 import com.safesend.cases.dto.ResolveRequest;
 import com.safesend.cases.enums.AuditOutcome;
@@ -13,6 +14,7 @@ import com.safesend.cases.repository.AuditLogRepository;
 import com.safesend.cases.repository.CaseNoteRepository;
 import com.safesend.cases.repository.CaseRepository;
 import com.safesend.cases.repository.OutboxRepository;
+import com.safesend.cases.repository.SummaryRepository;
 import com.safesend.cases.service.CaseResolutionService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -30,19 +32,21 @@ class CaseResolutionServiceImpl implements CaseResolutionService {
     private static final String CASE = "CASE";
     private static final Logger log = LoggerFactory.getLogger(CaseResolutionServiceImpl.class);
 
-    private record Result(ReviewCase resolved, AuditOutcome outcome) { }
+    private record Result(ReviewCase resolved, AuditOutcome outcome, Optional<Summary> summary) { }
 
     private final TransactionOperations transaction;
     private final CaseRepository cases;
     private final CaseNoteRepository notes;
+    private final SummaryRepository summaries;
     private final OutboxRepository outbox;
     private final AuditLogRepository auditLog;
 
     CaseResolutionServiceImpl(TransactionOperations transaction, CaseRepository cases, CaseNoteRepository notes,
-            OutboxRepository outbox, AuditLogRepository auditLog) {
+            SummaryRepository summaries, OutboxRepository outbox, AuditLogRepository auditLog) {
         this.transaction = transaction;
         this.cases = cases;
         this.notes = notes;
+        this.summaries = summaries;
         this.outbox = outbox;
         this.auditLog = auditLog;
     }
@@ -55,7 +59,7 @@ class CaseResolutionServiceImpl implements CaseResolutionService {
             Result result = transaction.execute(status -> resolveOnce(analystId, id, request.resolution(), note));
             // Only now is it committed. Logged earlier, a failed commit would leave a line for no decision.
             log.info("Case {} {}, correlation {}", id, result.outcome(), result.resolved().correlationId());
-            return CaseResponse.of(result.resolved(), Optional.of(note));
+            return CaseResponse.of(result.resolved(), Optional.of(note), result.summary());
         } catch (CaseRefused refused) {
             recordRefusal(analystId, id, refused);
             throw refused;
@@ -89,7 +93,7 @@ class CaseResolutionServiceImpl implements CaseResolutionService {
     private Result record(UUID analystId, ReviewCase resolved, AuditOutcome outcome) {
         auditLog.add(new AuditEntry(Instant.now(), analystId.toString(), ACTION, CASE, resolved.id(), outcome,
                 Optional.empty(), resolved.correlationId()));
-        return new Result(resolved, outcome);
+        return new Result(resolved, outcome, summaries.find(resolved.id()));
     }
 
     /** If the entry cannot be saved, the caller gets an error and not the refusal, so no refusal goes missing unnoticed. */

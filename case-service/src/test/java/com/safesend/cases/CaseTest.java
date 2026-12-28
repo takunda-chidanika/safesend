@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,11 +34,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * One service with real PostgreSQL and Kafka, shared by every test class. Each test uses its own payments. The relay's
- * timer is set to a day, so a test decides when events are sent.
+ * One service with real PostgreSQL and Kafka, shared by every test class. Each test uses its own payments. The timers
+ * are set to a day, so a test decides when events are sent and when summaries are fetched.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "cases.relay.delay=1d",
+        "cases.summaries.delay=1d",
+        "cases.summaries.time-limit=3s",
         "spring.kafka.producer.properties[max.block.ms]=3000",
         "spring.kafka.producer.properties[request.timeout.ms]=2000",
         "spring.kafka.producer.properties[delivery.timeout.ms]=3000"})
@@ -58,10 +61,13 @@ public abstract class CaseTest {
 
     protected static final TestKeycloak KEYCLOAK = new TestKeycloak();
 
+    protected static final TestFraud FRAUD = new TestFraud();
+
     @DynamicPropertySource
     static void login(DynamicPropertyRegistry properties) {
         properties.add(ISSUER_PROPERTY, () -> TestKeycloak.ISSUER);
         properties.add(KEYS_PROPERTY, KEYCLOAK::keysUrl);
+        FRAUD.settings().forEach((name, value) -> properties.add(name, () -> value));
     }
 
     static {
@@ -184,12 +190,18 @@ public abstract class CaseTest {
         return KEYCLOAK.token(analyst, "analyst");
     }
 
-    /** Another case service on the same database. */
+    /** Another case service on the same database. Nobody answers it about summaries. A later setting wins. */
     protected static ConfigurableApplicationContext startService(String... properties) {
-        return new SpringApplicationBuilder(CaseApplication.class).run(Stream.concat(Stream.of(
-                "--server.port=0", "--cases.relay.delay=1d", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+        var settings = new LinkedHashMap<String, String>();
+        Stream.concat(Stream.of("--server.port=0", "--cases.relay.delay=1d", "--cases.summaries.delay=1d",
+                "--" + TestFraud.URL_PROPERTY + "=http://127.0.0.1:1",
+                "--" + TestFraud.TOKEN_PROPERTY + "=http://127.0.0.1:1/token",
+                "--" + TestFraud.SECRET_PROPERTY + "=" + TestFraud.SECRET,
+                "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
-                "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties)).toArray(String[]::new));
+                "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties))
+                .forEach(setting -> settings.put(setting.split("=", 2)[0], setting));
+        return new SpringApplicationBuilder(CaseApplication.class).run(settings.values().toArray(String[]::new));
     }
 
     protected static URI uri(ConfigurableApplicationContext service, String path) {

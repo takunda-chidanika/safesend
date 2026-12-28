@@ -7,6 +7,8 @@
 | `customer1`, `customer2` | `customer` | `DEMO_CUSTOMER_PASSWORD` |
 | `analyst1` | `analyst` | `DEMO_ANALYST_PASSWORD` |
 
+One client is a service and not a person. `case-service` logs in with its own secret, `CASE_SERVICE_CLIENT_SECRET`, when it asks the fraud service for a summary. Its user `service-account-case-service` is written into the file with the role `internal`, so that it has no other.
+
 ## Admin work without the console
 
 The admin console is not open through the published port. Use Keycloak's command line tool inside the container. It reads the administrator's password from the container and saves no token:
@@ -26,9 +28,9 @@ The folder is mounted read-only. After a change to the style file, reload the lo
 
 Keycloak sends the browser only to `http://localhost:8080/`, the same single address as after login. Any other address is refused, so a link to our logout cannot lead to a foreign site.
 
-## Import a changed file or a new demo password
+## Import a changed file, a new demo password or a new secret
 
-**If your database is older than the web app, do this once.** Without it, the login page keeps Keycloak's colours. `infra/check_platform.sh` tells you if it is needed.
+**If your database is older than the web app or than the summaries of held payments, do this once.** Without it, the login page keeps Keycloak's colours, or the case service cannot log in and no case gets a summary. `infra/check_platform.sh` tells you if it is needed.
 
 Keycloak imports the realm only if it does not exist, so a restart does not pick up a change. Run this from the root of the repository:
 

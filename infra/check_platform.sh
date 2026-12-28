@@ -154,7 +154,22 @@ realm=/auth
 realm=/auth/realms/safesend
 
 # Every byte as %XX, so that any password fits into a form.
-password=$(printf %s "$DEMO_CUSTOMER_PASSWORD" | od -An -v -tx1 | tr -d '\n' | sed 's/ /%/g')
+for_a_form() { printf %s "$1" | od -An -v -tx1 | tr -d '\n' | sed 's/ /%/g'; }
+password=$(for_a_form "$DEMO_CUSTOMER_PASSWORD")
+
+# The case service logs in as itself. The middle part of a token holds its content, in base64 for addresses.
+service="client_id=case-service&client_secret=$(for_a_form "$CASE_SERVICE_CLIENT_SECRET")"
+content=$(ask POST /protocol/openid-connect/token "grant_type=client_credentials&$service" \
+  | grep -oP '"access_token":"[^.]+[.]\K[^."]+' | tr -- '-_' '+/')
+while [ $((${#content} % 4)) != 0 ]; do content+='='; done
+content=$(base64 -d <<< "$content" 2> /dev/null)
+[[ "$content" == *'"aud":"safesend-api"'* && "$content" == *'"realm_access":{"roles":["internal"]}'* ]] \
+  && ok "case-service gets a token for itself, with the role internal and no other" \
+  || bad "case-service gets no token, or not with the role internal alone. $hint"
+[[ "$(ask POST /protocol/openid-connect/token "grant_type=password&$service&username=nobody&password=wrong")" \
+  == *'Client not allowed for direct access grants'* ]] \
+  && ok "case-service may not log a person in" || bad "case-service may log a person in, or gave another answer"
+
 # Sets the ID token, or leaves it empty.
 login() {
   local action answer code
@@ -269,6 +284,8 @@ else
   expect open wallet fraud 8000
   expect open cases postgres 5432
   expect open cases kafka 9092
+  expect open cases fraud 8000
+  expect open cases keycloak 8080
   expect open load-balancer gateway-1 8080
   expect open load-balancer gateway-2 8080
   for gateway in gateway-1 gateway-2; do
