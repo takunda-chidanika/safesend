@@ -37,17 +37,18 @@ class AiCaseSummaryServiceImpl:
 
     async def summarize(self, transfer_id: UUID, caller: Caller) -> SavedSummary:
         until = asyncio.get_running_loop().time() + AI_SECONDS
+        start_by = until - MIN_CALL_SECONDS
         # A saved summary does not wait for the turn.
         saved = await self._summaries.find(transfer_id)
         if saved is not None:
             return saved
         try:
-            async with asyncio.timeout_at(until - MIN_CALL_SECONDS):
+            async with asyncio.timeout_at(start_by):
                 await self._turn.acquire()
         except TimeoutError:
             return await self._plain.summarize(transfer_id, caller)
         try:
-            writer = AiSummaryWriter(self._model, self._calls, transfer_id, until)
+            writer = AiSummaryWriter(self._model, self._calls, transfer_id, start_by, until)
             # It first looks again whether there is a summary, because another request may have had the turn before.
             return await CaseSummaryServiceImpl(self._summaries, writer).summarize(transfer_id, caller)
         finally:

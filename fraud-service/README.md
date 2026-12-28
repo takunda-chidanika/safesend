@@ -96,10 +96,10 @@ It is off, and without `OPENAI_API_KEY` its library is not even loaded. **It has
 
 1. **Turn:** one call at a time. When a request gets its turn, it first looks again whether there is a summary by now. So several requests for one payment lead to one call. Two copies of the service could make two, but only one summary is saved.
 2. **Question:** `prompt_input()` in `app/domain/ai_prompt.py` names every field that is sent: amount, currency, score, the rules with their explanations, and the history totals. `app/client/openai_model.py` never gets the payment's ID.
-3. **Limit:** 20 seconds from the start of the request, with the wait for the turn and one repeat. With less than 5 seconds left there is no call.
+3. **Limit:** 20 seconds from the start of the request, with the wait for the turn and one repeat. With less than 5 seconds left there is no call and no record.
 4. **Checks:** `app/domain/ai_answer.py`, see the table. A text that fails is never repaired.
 5. **Record:** one row in `ai_calls`, also after a failure. If it cannot be saved, the AI's text is not used.
-6. **After any problem** the plain summary is saved. It stays: the AI is not asked about this payment again.
+6. **After any problem** the plain summary is saved. Once a summary is saved, the AI is not asked about this payment again.
 
 | `result` in `ai_calls` | Meaning |
 |---|---|
@@ -116,6 +116,7 @@ It is off, and without `OPENAI_API_KEY` its library is not even loaded. **It has
 - **What the checks cannot see:** a number that was sent but is used for the wrong thing, words such as "no" or "many", and a wrong statement or advice in words that are not on the lists. So the case page shows the rules beside the text, in a part of its own.
 - **If the caller gives up**, the summary is still saved, and the next request gets it. The case service waits 25 seconds and asks again later.
 - **Variables that the library reads by itself**, such as `OPENAI_BASE_URL` or `OPENAI_CUSTOM_HEADERS`, do not change what is sent, where to, or with which key. A test sets them.
+- **If PostgreSQL fails between the answer and the saving**, there is no summary. The case service asks again, and a second call is paid for. If the record could not be saved either, there is none of the first call.
 - **If the service stops during a call**, there is no record of that call.
 - **The daily job** deletes the records after 29 days, like the summaries, also when the AI is off again.
 - **The log** has only the kind of a problem. The text of a library's error can repeat a part of the key.

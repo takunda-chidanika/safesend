@@ -51,13 +51,21 @@ class AiSummaryWriter:
     There is one object per payment, because the record needs the payment's ID. The AI never gets it.
     """
 
-    def __init__(self, model: SummaryModel, calls: AiCallLog, transfer_id: UUID, until: float) -> None:
+    def __init__(
+        self, model: SummaryModel, calls: AiCallLog, transfer_id: UUID, start_by: float, until: float
+    ) -> None:
         self._model = model
         self._calls = calls
         self._transfer_id = transfer_id
+        # Both are times of the event loop's clock.
+        self._start_by = start_by
         self._until = until
 
     async def write(self, facts: CaseFacts) -> CaseSummary:
+        # Directly before the call, because the database can have been slow since the request got its turn.
+        if asyncio.get_running_loop().time() > self._start_by:
+            log.warning("There is no time left to ask the AI, so the plain summary is used")
+            return plain_summary(facts)
         started_at, started = datetime.now(UTC), time.monotonic()
         checked = await ask_and_check(self._model, facts, self._until)
         duration = timedelta(seconds=time.monotonic() - started)

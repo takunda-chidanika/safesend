@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -15,7 +15,7 @@ from app.client.openai_model import OpenAiModel
 from app.config.settings import Settings
 from app.domain.ai_answer import AiCall, ModelAnswer
 from app.domain.ai_prompt import PROMPT_VERSION, prompt_input
-from app.domain.case_summary import KEEP, CaseFacts, plain_summary
+from app.domain.case_summary import KEEP, CaseFacts, HeldPayment, plain_summary
 from app.domain.errors import SummaryNotFound, SummaryUnavailable
 from app.enums.ai_result import AiResult
 from app.enums.mode import Mode
@@ -212,6 +212,34 @@ async def test_the_limit_includes_waiting_for_the_turn(saved: asyncpg.Pool, monk
     assert loop.time() - started < 2
     # The second had no time left for a call, so there was none and there is no record of one.
     assert [(call["transfer_id"], call["result"]) for call in await calls(saved)] == [(first_id, "TOO_SLOW")]
+
+
+@pytest.mark.parametrize(
+    ("delay", "asked"), [(2.2, 0), (3.2, 0), (0, 1)], ids=["too late", "after the limit", "in time"])
+async def test_a_slow_database_leaves_no_time_for_a_call(
+    saved: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch, delay: float, asked: int
+):
+    """Such a call would be paid for and then cut off."""
+    monkeypatch.setattr(ai_service, "AI_SECONDS", 3)
+    monkeypatch.setattr(ai_service, "MIN_CALL_SECONDS", 1)
+
+    class SlowStore(PostgresSummaryStore):
+        """Slow only after the request got its turn."""
+
+        async def find_held_payment(self, transfer_id: UUID) -> HeldPayment | None:
+            await asyncio.sleep(delay)
+            return await super().find_held_payment(transfer_id)
+
+    known, model, transfer_id = await held(saved)
+    store = SlowStore(saved)
+    summaries = AiCaseSummaryServiceImpl(
+        store, store, model, CaseSummaryServiceImpl(store, PlainSummaryWriter()))
+
+    first = await summaries.summarize(transfer_id, SERVICE)
+
+    assert len(model.questions) == len(await calls(saved)) == asked
+    assert first.summary.written_by is (WrittenBy.AI if asked else WrittenBy.RULES)
+    assert asked or first.summary == plain_summary(known)
 
 
 def test_the_answer_comes_well_before_the_case_service_gives_up():

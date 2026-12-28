@@ -30,6 +30,7 @@
 
 - The checks do not understand the text. A number that was sent can be used for the wrong thing, "no" and "many" are not checked, and advice in other words is not noticed. So the case page shows the reasons in a part of its own, and says above the text: "Written by AI. It can be wrong. You decide."
 - A payment that got the plain text keeps it, even if the AI works again a minute later.
+- One payment can lead to a second paid call if PostgreSQL fails after the answer and before the summary is saved, because the case service then asks again. If the record could not be saved either, there is none of the first call.
 - Two copies of the fraud service can both make a call for one payment. Only one summary is saved.
 - A call that is cut off by our limit can still cost money. If the service stops during a call, there is no record of it.
 - Docker cannot limit the way out to one address. With the second file, an attacker inside the fraud service could send data anywhere.
