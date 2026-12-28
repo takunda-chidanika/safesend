@@ -103,8 +103,13 @@ def _history(history: SenderHistory) -> str:
     count = history.approved_count
     if count == 0:
         return "Before it, the sender had no automatically approved payments."
-    payments = "payment" if count == 1 else "payments"
-    recipient = "at least one of them to this recipient" if history.knows_recipient else "but none to this recipient"
+    if count == 1:
+        payments = "payment"
+        recipient = "and it went to this recipient" if history.knows_recipient else "but not to this recipient"
+    else:
+        payments = "payments"
+        recipient = (
+            "at least one of them to this recipient" if history.knows_recipient else "but none to this recipient")
     return (f"Before it, the sender had {count} automatically approved {payments} with a total of "
             f"{history.approved_total:.2f} {CURRENCY}, {recipient}.")
 
