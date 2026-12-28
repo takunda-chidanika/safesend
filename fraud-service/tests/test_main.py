@@ -15,10 +15,13 @@ from pathlib import Path
 import pytest
 from aiokafka.admin import NewTopic
 
+from app.repository.migration_runner import migrate
+from tests.ai_server import KEY, Reply, local_ai
 from tests.conftest import PASSWORD, free_port
 from tests.events import requested
 from tests.keycloak import ISSUER, local_keycloak
-from tests.web import COMPARISON
+from tests.test_summary_store import score
+from tests.web import COMPARISON, SUMMARIES
 from tests.world import World, eventually
 
 SERVICE = Path(__file__).resolve().parents[1]
@@ -34,9 +37,9 @@ GOOD = {
 }
 
 
-def start(environment: dict[str, str], port: int) -> subprocess.Popen[str]:
+def start(environment: dict[str, str], port: int, before: str = "") -> subprocess.Popen[str]:
     # Port 8000 may be in use on this machine.
-    command = f"import app.main; app.main.PORT = {port}; app.main.main()"
+    command = f"{before}import app.main; app.main.PORT = {port}; app.main.main()"
     return subprocess.Popen([sys.executable, "-c", command], cwd=SERVICE, text=True,
                             env={"PATH": os.environ["PATH"], **environment},
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -151,5 +154,44 @@ async def test_stops_in_time_while_a_comparison_and_a_payment_hang(world: World)
             await comparing
             assert process.returncode in (0, -signal.SIGTERM)
             assert token not in output
+        finally:
+            process.kill()
+
+
+async def test_stops_in_time_while_the_ai_hangs(world: World):
+    port, settings = free_port(), world.settings
+    await migrate(world.database)
+    request, _ = await score(world.database)
+    with local_keycloak() as keycloak, local_ai(Reply(hangs=True)) as ai:
+        process = start({**GOOD, "DB_PORT": str(settings.db_port), "DB_NAME": settings.db_name,
+                         "DB_USER": settings.db_user, "JWT_KEYS_URL": keycloak.keys_url, "OPENAI_API_KEY": KEY},
+                        port, f"import app.client.openai_model as model; model.ADDRESS = '{ai.address}'; ")
+
+        async def is_running() -> bool:
+            return await asyncio.to_thread(health, port) is not None
+
+        async def is_asking() -> bool:
+            return len(ai.received) == 1
+
+        def summarize() -> None:
+            call = urllib.request.Request(
+                f"http://127.0.0.1:{port}{SUMMARIES}", f'{{"transferId": "{request.transfer.id}"}}'.encode(),
+                {"Authorization": f"Bearer {keycloak.token('internal')}", "Content-Type": "application/json"})
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                urllib.request.urlopen(call, timeout=20).close()
+
+        try:
+            await eventually(is_running, seconds=60)
+            asking = asyncio.create_task(asyncio.to_thread(summarize))
+            await eventually(is_asking)
+
+            stopped_at = time.monotonic()
+            process.send_signal(signal.SIGTERM)
+            output, _ = await asyncio.to_thread(process.communicate, timeout=20)
+            # Docker kills the container after 10 seconds.
+            assert time.monotonic() - stopped_at < 9
+            await asking
+            assert process.returncode in (0, -signal.SIGTERM)
+            assert KEY not in output
         finally:
             process.kill()

@@ -19,5 +19,5 @@ class SummaryStore(Protocol):
         ...
 
     async def delete_before(self, moment: datetime) -> int:
-        """Deletes older summaries, and returns how many. The audit log stays."""
+        """Deletes older summaries and records of the AI. Returns how many summaries. The audit log stays."""
         ...

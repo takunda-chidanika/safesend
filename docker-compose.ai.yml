@@ -1,0 +1,16 @@
+# Switches the AI summaries on. Without this file the fraud service cannot reach an AI, and the plain summary is used.
+# First read "Switch the AI on" in README.md. Then use it together with the normal file, every time:
+#   docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build --wait
+# A later "docker compose up -d" without this file switches the AI off again.
+services:
+  fraud:
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?is required for the AI, see .env.example}
+    # Added to the networks of the normal file.
+    networks: [internet]
+
+# The way out, for fraud alone. Docker cannot limit it to one address: with this file, the fraud service can reach
+# api.openai.com, but also the rest of the internet, the local network and this computer. Only its own code decides
+# that it calls nothing but the AI. A firewall outside of Docker could limit it further. No port is published here.
+networks:
+  internet:

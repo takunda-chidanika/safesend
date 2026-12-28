@@ -37,7 +37,8 @@ async def test_services_that_start_together_apply_each_migration_once(database: 
 
     applied = await database.fetch("SELECT version FROM schema_migrations")
     assert [row["version"] for row in applied] == [
-        "001_create_tables", "002_new_rules", "003_refused_events", "004_comparison", "005_summaries"]
+        "001_create_tables", "002_new_rules", "003_refused_events", "004_comparison", "005_summaries",
+        "006_ai_calls"]
 
 
 async def test_a_failed_migration_leaves_nothing_behind(
