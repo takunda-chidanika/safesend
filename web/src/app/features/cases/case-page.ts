@@ -110,7 +110,7 @@ export class CaseView implements OnInit {
   protected readonly reasons = computed(() => this.found()?.reasons.map(reasonText) ?? []);
   protected readonly explained = computed(
     () =>
-      this.found()?.summary?.reasons.map(({ code, explanation }) => ({
+      this.found()?.summary?.reasons?.map(({ code, explanation }) => ({
         rule: reasonText(code),
         explanation,
       })) ?? [],

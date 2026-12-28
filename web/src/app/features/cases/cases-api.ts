@@ -31,8 +31,9 @@ export interface PaymentSummary {
   /** `RULES` or `AI`. Anything else is shown as AI, the more careful of the two. */
   readonly writtenBy: string;
   readonly whatHappened: string;
-  readonly reasons: readonly { readonly code: string; readonly explanation: string }[];
-  readonly whatToCheck: readonly string[];
+  /** A list that is null or missing is an empty one. */
+  readonly reasons?: readonly { readonly code: string; readonly explanation: string }[] | null;
+  readonly whatToCheck?: readonly string[] | null;
   readonly createdAt: string;
 }
 

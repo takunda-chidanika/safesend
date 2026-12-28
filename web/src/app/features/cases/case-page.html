@@ -78,7 +78,7 @@
           }
         </ul>
       }
-      @if (summary.whatToCheck.length) {
+      @if (summary.whatToCheck?.length) {
         <h3>What to check</h3>
         <ul>
           @for (point of summary.whatToCheck; track $index) {

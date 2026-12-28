@@ -265,6 +265,32 @@ describe('CasePage', () => {
       expect(request.request.body).toEqual({ decision, note: 'By phone' });
     });
 
+    it.each([
+      ['null', { ...SUMMARY, reasons: null, whatToCheck: null }],
+      [
+        'missing',
+        { writtenBy: 'AI', whatHappened: SUMMARY.whatHappened, createdAt: SUMMARY.createdAt },
+      ],
+    ])('takes a %s list as empty, and can still approve', async (_, broken) => {
+      await answerRead({ ...OPEN, summary: broken });
+
+      expect(texts(summary(), 'h2, h3')).toEqual(['Summary', 'What happened']);
+      expect(summary().querySelector('ul')).toBeNull();
+      const request = await decide();
+      expect(request.request.body).toEqual({ decision: 'APPROVE', note: 'By phone' });
+    });
+
+    it('still shows the summary after a decision', async () => {
+      await answerRead({ ...OPEN, summary: SUMMARY });
+      (await decide()).flush({ ...APPROVED, summary: SUMMARY });
+      await harness.fixture.whenStable();
+
+      expect(page().querySelector('.outcome')?.textContent).toContain('Your decision is saved');
+      expect(summary().textContent).toContain(SUMMARY.whatHappened);
+      expect(summary().textContent).toContain(FROM_AI);
+      expect(summary().textContent).not.toContain(NONE);
+    });
+
     it('shows the summary of a decided case', async () => {
       await answerRead({ ...APPROVED, summary: SUMMARY });
       expect(summary().textContent).toContain(SUMMARY.whatHappened);
