@@ -23,6 +23,8 @@ class Settings:
     jwt_issuer: str
     # Where Keycloak's public keys are fetched.
     jwt_keys_url: str
+    # The key of the AI provider. None means that the AI is off, and that is the normal case.
+    openai_api_key: str | None = field(default=None, repr=False)
     # Fixed names. They are fields only so that each test can use its own.
     requested_topic: str = "transfer.requested"
     scored_topic: str = "transfer.scored"
@@ -41,6 +43,7 @@ class Settings:
             kafka_bootstrap_servers=_required(environment, "KAFKA_BOOTSTRAP_SERVERS"),
             jwt_issuer=_required(environment, "JWT_ISSUER"),
             jwt_keys_url=_web_address(_required(environment, "JWT_KEYS_URL")),
+            openai_api_key=environment.get("OPENAI_API_KEY", "").strip() or None,
         )
 
 

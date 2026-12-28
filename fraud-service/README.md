@@ -71,7 +71,7 @@ The reasons are in `documentation/adr/0013-comparing-the-fraud-rules.md`.
 
 ## The summary of a held payment
 
-`POST /api/fraud/summaries` with `{"transferId": "..."}` answers with a short text for the analyst: what happened, why, and what to look at. The rules in `app/domain/case_summary.py` put it together, without an AI. It never says what to decide.
+`POST /api/fraud/summaries` with `{"transferId": "..."}` answers with a short text for the analyst: what happened, why, and what to look at. The rules in `app/domain/case_summary.py` put it together. If the AI is switched on, it writes the text instead, see [The AI](#the-ai). Neither says what to decide.
 
 - **Only for our own services:** the token needs the role `internal`, without `customer` or `analyst`. The gateway has no route to this address.
 - **Only the reasons that really decided** are in it. In `SHADOW` that is the old check, which has no score.
@@ -89,6 +89,37 @@ The reasons are in `documentation/adr/0013-comparing-the-fraud-rules.md`.
 | `403` | Wrong role, or also a customer or an analyst. This is in the audit log |
 | `404` | The payment is unknown, or was never held for review |
 | `503` | Keycloak's keys or the database cannot be reached, or a refusal could not be recorded |
+
+## The AI
+
+It is off, and without `OPENAI_API_KEY` its library is not even loaded. **It has never been tried with the real provider.** Before you switch it on, all 10 cases must pass, see `evaluation/README.md`.
+
+1. **Turn:** one call at a time. When a request gets its turn, it first looks again whether there is a summary by now. So several requests for one payment lead to one call. Two copies of the service could make two, but only one summary is saved.
+2. **Question:** `prompt_input()` in `app/domain/ai_prompt.py` names every field that is sent: amount, currency, score, the rules with their explanations, and the history totals. `app/client/openai_model.py` never gets the payment's ID.
+3. **Limit:** 20 seconds from the start of the request, with the wait for the turn and one repeat. With less than 5 seconds left there is no call.
+4. **Checks:** `app/domain/ai_answer.py`, see the table. A text that fails is never repaired.
+5. **Record:** one row in `ai_calls`, also after a failure. If it cannot be saved, the AI's text is not used.
+6. **After any problem** the plain summary is saved. It stays: the AI is not asked about this payment again.
+
+| `result` in `ai_calls` | Meaning |
+|---|---|
+| `USED` | The text is good |
+| `REFUSED`, `CUT_OFF`, `EMPTY` | No complete answer |
+| `TOO_SLOW`, `NO_CONNECTION` | No answer in time, or no network |
+| `KEY_REFUSED`, `LIMIT_REACHED`, `PROVIDER_ERROR` | Wrong key. Too many calls or no credit. Any other error |
+| `UNREADABLE`, `OUTSIDE_LIMITS` | Not the agreed form. Too long, too many points, or an empty part |
+| `WRONG_RULES` | A rule is missing, invented or doubled |
+| `NOT_PLAIN_TEXT` | A link, HTML, Markdown, a line break or anything outside ASCII |
+| `INVENTED_NUMBER` | A number that was not sent, a percentage, or a number as a word, even "one" |
+| `ADVICE` | Words such as approve, reject, should or suspicious. Only "automatically approved payments" and "never approved automatically" are allowed |
+
+- **What the checks cannot see:** a number that was sent but is used for the wrong thing, words such as "no" or "many", and a wrong statement or advice in words that are not on the lists. So the screen must show the rules beside the text.
+- **If the service stops during a call**, there is no record of that call.
+- **The daily job** deletes the records after 29 days, like the summaries, also when the AI is off again.
+- **The log** has only the kind of a problem. The text of a library's error can repeat a part of the key.
+- **To change the model or the prompt**, raise `PROMPT_VERSION`, run the 10 cases, and then update the test that knows the old prompt.
+
+The reasons are in `documentation/adr/0014-an-ai-writes-the-summary.md`.
 
 ## What happens to each event
 
@@ -150,9 +181,9 @@ Each decision adds one row to `audit_log`: `APPROVE`, `REVIEW` or `BLOCK`, with 
 
 ## Settings
 
-All are required, except `DB_PORT`, which is 5432 without a value.
+All are required, except `DB_PORT`, which is 5432 without a value, and `OPENAI_API_KEY`. Without that key the AI is off.
 
-`FRAUD_MODE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_ISSUER`, `JWT_KEYS_URL`
+`FRAUD_MODE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_ISSUER`, `JWT_KEYS_URL`, `OPENAI_API_KEY`
 
 `JWT_ISSUER` is the name inside every token and is only compared. `JWT_KEYS_URL` is where the public keys are fetched. ADR 0006 explains why these are two addresses.
 
@@ -163,9 +194,9 @@ The same as in the Java services. Start reading at `app/service/impl/score_trans
 | Folder | Holds |
 |---|---|
 | `controller/`, `dto/`, `exception/` | `/health`, `/api/fraud/comparison` and `/api/fraud/summaries`, the JSON, and the error answers |
-| `client/` | Fetching Keycloak's keys, and checking tokens with them |
+| `client/` | Fetching Keycloak's keys, checking tokens with them, and the call to the AI |
 | `service/` | Interfaces, written as `typing.Protocol`, with the implementation in `impl/` |
-| `domain/`, `enums/` | The old rule, the new rules, the words of the summary, money and transfers, in plain Python |
+| `domain/`, `enums/` | The old rule, the new rules, the words of the summary, the question to the AI and the checks on its answer, money and transfers, in plain Python |
 | `repository/` | PostgreSQL, and the SQL files in `migrations/` |
 | `messaging/` | The Kafka consumer and publisher |
 | `config/` | Settings, logging and the daily job. `main.py` wires everything together |

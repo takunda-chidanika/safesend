@@ -5,6 +5,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
+from typing import TYPE_CHECKING
 
 import asyncpg
 import uvicorn
@@ -32,6 +33,7 @@ from app.repository.postgres_summary_store import PostgresSummaryStore
 from app.service.case_summary_service import CaseSummaryService
 from app.service.comparison_access_service import ComparisonAccessService
 from app.service.comparison_service import ComparisonService
+from app.service.impl.ai_case_summary_service_impl import AiCaseSummaryServiceImpl
 from app.service.impl.case_summary_service_impl import CaseSummaryServiceImpl
 from app.service.impl.comparison_access_service_impl import ComparisonAccessServiceImpl
 from app.service.impl.comparison_service_impl import ComparisonServiceImpl
@@ -40,6 +42,9 @@ from app.service.impl.score_transfer_service_impl import ScoreTransferServiceImp
 from app.service.impl.set_aside_event_service_impl import SetAsideEventServiceImpl
 from app.service.impl.summary_access_service_impl import SummaryAccessServiceImpl
 from app.service.summary_access_service import SummaryAccessService
+
+if TYPE_CHECKING:
+    from app.client.openai_model import OpenAiModel
 
 PORT = 8000
 # Docker kills the container after 10 seconds. These two and closing two Kafka clients (2 seconds each) stay below that.
@@ -100,14 +105,19 @@ async def comparing(settings: Settings) -> AsyncIterator[tuple[ComparisonAccessS
 
 
 @asynccontextmanager
-async def summarizing(settings: Settings) -> AsyncIterator[tuple[SummaryAccessService, CaseSummaryService]]:
+async def summarizing(
+    settings: Settings, model: "OpenAiModel | None" = None
+) -> AsyncIterator[tuple[SummaryAccessService, CaseSummaryService]]:
     """Summaries have connections and keys of their own too, so neither scoring nor an analyst can hold them up."""
     keys = KeycloakKeys(settings.jwt_keys_url)
     database = await asyncpg.create_pool(
         host=settings.db_host, port=settings.db_port, database=settings.db_name, user=settings.db_user,
         password=settings.db_password, min_size=0, max_size=2, timeout=2, command_timeout=SUMMARY_QUERY_SECONDS,
     )
-    summaries = CaseSummaryServiceImpl(PostgresSummaryStore(database), PlainSummaryWriter())
+    store = PostgresSummaryStore(database)
+    summaries: CaseSummaryService = CaseSummaryServiceImpl(store, PlainSummaryWriter())
+    if model is not None:
+        summaries = AiCaseSummaryServiceImpl(store, store, model, summaries)
     cleaning = asyncio.create_task(run_daily("Deleting old summaries", summaries.delete_expired))
     try:
         yield (
@@ -120,15 +130,28 @@ async def summarizing(settings: Settings) -> AsyncIterator[tuple[SummaryAccessSe
         database.terminate()
         cleaning.cancel()
         await asyncio.wait({cleaning}, timeout=0.5)
+        if model is not None:
+            await model.close()
+
+
+def load_ai(settings: Settings) -> "OpenAiModel | None":
+    """None if there is no key. Then the library is not even loaded, and nothing can be sent."""
+    if settings.openai_api_key is None:
+        return None
+    from app.client.openai_model import OpenAiModel
+    return OpenAiModel(settings.openai_api_key)
 
 
 def create_app(settings: Settings) -> FastAPI:
+    # Before the service starts to work, because loading the library takes a moment and would hold up payments.
+    model = load_ai(settings)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with (
             running(settings) as consumer,
             comparing(settings) as (access, comparison),
-            summarizing(settings) as (summary_access, summaries),
+            summarizing(settings, model) as (summary_access, summaries),
         ):
             app.state.is_healthy = consumer.is_healthy
             app.state.access = access

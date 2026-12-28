@@ -2,11 +2,12 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import asyncpg
 
+from app.domain.ai_answer import AiCall
 from app.domain.case_summary import CaseFacts, CaseSummary, HeldPayment, ReasonText, SavedSummary
 from app.domain.errors import SummaryUnavailable
 from app.domain.money import Money
@@ -79,8 +80,21 @@ class PostgresSummaryStore:
                 """, new.created_at, str(actor), new.transfer_id, AuditOutcome.WRITTEN, correlation_id)
             return new
 
-    async def delete_before(self, moment: datetime) -> int:
+    async def add_call(self, call: AiCall) -> None:
         async with self._connected() as connection:
+            await connection.execute(
+                """
+                INSERT INTO ai_calls (transfer_id, model, prompt_version, input, output, result, started_at,
+                                      duration_ms, input_tokens, output_tokens)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                """,
+                call.transfer_id, call.model, call.prompt_version, call.input, call.output, call.result,
+                call.started_at, call.duration // timedelta(milliseconds=1), call.input_tokens, call.output_tokens)
+
+    async def delete_before(self, moment: datetime) -> int:
+        async with self._connected() as connection, connection.transaction():
+            # Also while the AI is switched off, because there can be records from before.
+            await connection.execute("DELETE FROM ai_calls WHERE started_at < $1", moment)
             # PostgreSQL answers with a text such as "DELETE 3".
             status = await connection.execute("DELETE FROM summaries WHERE created_at < $1", moment)
             return int(status.split()[-1])

@@ -15,7 +15,7 @@ A payments demo that checks every transfer for fraud before the money moves. The
 
 The Java versions differ on purpose, to show that each service can upgrade on its own. See `documentation/adr/0002-java-version-per-service.md`.
 
-**Not built yet:** the AI summary of a held payment, and a second wallet.
+**Not built yet:** a second wallet. The AI that can write the summary of a held payment is built but off, see [Switch the AI on](#switch-the-ai-on).
 
 ## Start it
 
@@ -93,6 +93,20 @@ This sends four cases, 11 payments, through the real system and prints what both
 So they agree on 5 and differ on 6. The script first gives customer 1 four accounts, each with 20 invented earlier payments that only the fraud service knows, and customer 2 two accounts to receive money. The comparison counts those 80 as judged by the old rule only.
 
 **Why the rapid drain looks weaker than in the brief:** the brief describes `LIVE`, where the new rules review the first five payments and block the sixth. In `SHADOW` the old rule lets the first ones through. They then count as past payments and raise the sender's average, so 2000.00 soon looks normal. See the limits in `documentation/adr/0008-three-fraud-modes.md`.
+
+## Switch the AI on
+
+The summary of a held payment is put together from the rules, without an AI. An AI from OpenAI can write it instead. It never decides anything, and after any problem the plain summary is used.
+
+**It has not been tried with the real AI yet.** So first run the 10 cases as in `fraud-service/evaluation/README.md`, and only switch it on if all 10 pass. Each call costs money. The amount, score, rules and history totals of a held payment then leave your computer, but no names, IDs or account numbers. OpenAI can keep them for up to 30 days, in its logs against abuse.
+
+Put your own key into `.env` as `OPENAI_API_KEY`, never into a chat or a commit. If your shell already has a variable with this name, Compose uses that one instead. Then:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build --wait
+```
+
+The second file gives the key and a way to the internet to the fraud service alone. Name both files every time: `docker compose up -d` without the second one switches the AI off again. The reasons are in `documentation/adr/0014-an-ai-writes-the-summary.md`.
 
 ## What is open
 

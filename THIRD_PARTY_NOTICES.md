@@ -40,6 +40,12 @@ This is the planned list. Licences can change between versions, so confirm each 
 | cffi, with libffi inside (fraud service) | MIT No Attribution, and MIT for libffi | cffi 2.1.1 yes. libffi no, because the package has no licence file for it |
 | pycparser (fraud service) | BSD 3-Clause | Yes, 3.12 |
 | aiokafka, asyncpg, OpenTelemetry API (fraud service) | Apache 2.0 | Yes, 0.15.0, 0.32.0 and 1.46.2 |
+| OpenAI Python library (fraud service, loaded only if the AI is on) | Apache 2.0 | Yes, 3.76.1 |
+| httpx2 and httpcore2, brought in by the OpenAI library (fraud service) | BSD 3-Clause | Yes, 2.18.2 |
+| jiter and truststore, brought in by the OpenAI library (fraud service) | MIT | Yes, 0.21.0 and 0.10.5 |
+| sniffio, brought in by the OpenAI library (fraud service) | MIT or Apache 2.0 | Yes, 1.3.1 |
+| Rust libraries inside jiter | MIT, Apache 2.0, BSD 2-Clause, Unicode 3.0 and Apache 2.0 with LLVM exception. One, `r-efi` 6.0.0, is offered under MIT, Apache 2.0 or LGPL 2.1 and used under MIT | Yes, versions in the parts list inside the package |
+| httpx2-jsfetch, only for Python inside a browser. It is in the requirements files but is never installed here | BSD 3-Clause | No, 1.0. Read only from its description on PyPI |
 | typing-extensions (fraud service) | PSF License 2.0 | Yes, 4.16.0 |
 | pytest, jsonschema, and the MIT libraries they and Testcontainers bring: attrs, charset-normalizer, iniconfig, jsonschema-specifications, pluggy, referencing, rpds-py, urllib3 (fraud tests only) | MIT | Yes, versions in `fraud-service/requirements-dev.txt` |
 | Testcontainers for Python, pytest-asyncio, docker, requests (fraud tests only) | Apache 2.0 | Yes, 4.16.0, 1.5.0, 7.2.0 and 2.34.2 |

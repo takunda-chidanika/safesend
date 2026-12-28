@@ -213,9 +213,16 @@ fi
 echo "== Design"
 # Reads the file and not the containers, because CI starts only the databases and Kafka. The resolved
 # configuration holds passwords, so it goes straight into the check and is never printed.
-docker compose --profile '*' config --format json 2> /dev/null \
-  | docker run --rm -i --network none --memory 64m -v "$PWD/infra/check_compose.py:/check_compose.py:ro" \
-    -v "$PWD/docker-compose.yml:/docker-compose.yml:ro" python:3.14.11-slim python /check_compose.py /docker-compose.yml || failed=1
+check_compose() {
+  docker run --rm -i --network none --memory 64m -v "$PWD/infra/check_compose.py:/check_compose.py:ro" \
+    -v "$PWD/docker-compose.yml:/docker-compose.yml:ro" python:3.14.11-slim python /check_compose.py /docker-compose.yml "$@"
+}
+# The file is named, so that somebody's own COMPOSE_FILE setting does not change what is checked.
+docker compose -f docker-compose.yml --profile '*' config --format json 2> /dev/null | check_compose || failed=1
+echo "     With docker-compose.ai.yml:"
+# A made-up key. It replaces a real one here, so a real one never gets into the check.
+OPENAI_API_KEY=not-a-key docker compose -f docker-compose.yml -f docker-compose.ai.yml --profile '*' config --format json \
+  2> /dev/null | check_compose with-ai || failed=1
 theme=web/src/theme/_theme.scss
 [ -f "$theme" ] || theme=documentation/templates/web/_theme.scss
 echo "     The colours of the web app are read from $theme"

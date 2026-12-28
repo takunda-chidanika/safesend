@@ -1,9 +1,11 @@
 """Checks the design in docker-compose.yml: one published port, who is on which network (ADR 0007), and that
 the fraud rules start in SHADOW (ADR 0008).
 
-Argument: the path of docker-compose.yml. Input: docker compose --profile '*' config --format json. The input
-holds passwords, so this prints only the names of services and networks, port numbers and how FRAUD_MODE is written
-in the file. Works without starting anything, so it also protects CI.
+Arguments: the path of docker-compose.yml, and "with-ai" if the input also contains docker-compose.ai.yml, which may
+add one way out for fraud and nothing else (ADR 0014).
+Input: docker compose --profile '*' config --format json. The input holds passwords, so this prints only the names of
+services, networks and one setting, port numbers and how FRAUD_MODE is written in the file. Works without starting
+anything, so it also protects CI.
 """
 import json
 import re
@@ -22,6 +24,9 @@ NETWORKS = {
     "kafka": {"data"},
 }
 INTERNAL = {"services", "data"}
+WITH_AI = sys.argv[2:] == ["with-ai"]
+if WITH_AI:
+    NETWORKS["fraud"] = NETWORKS["fraud"] | {"internet"}
 
 failed = False
 
@@ -59,6 +64,19 @@ for name in sorted(NETWORKS.keys() | services.keys()):
 
 for name in sorted(INTERNAL):
     check(networks.get(name, {}).get("internal") is True, f"the network {name} is internal", f"the network {name} is not internal")
+
+# Every network that is not internal is a way out, whatever its name is.
+ways_out = {
+    name: sorted(network for network in service.get("networks") or {}
+                 if networks.get(network, {}).get("internal") is not True)
+    for name, service in services.items()
+}
+check(ways_out.get("fraud") == (["internet"] if WITH_AI else []),
+      f"fraud has {'one way out, the network internet' if WITH_AI else 'no way out'}",
+      f"the ways out of fraud are: {', '.join(ways_out.get('fraud') or []) or 'none'}")
+key_holders = sorted(name for name, service in services.items() if "OPENAI_API_KEY" in (service.get("environment") or {}))
+check(key_holders == (["fraud"] if WITH_AI else []), f"the key of the AI goes to: {', '.join(key_holders) or 'nobody'}",
+      f"the key of the AI may go only to fraud, and only with the AI, but goes to: {', '.join(key_holders) or 'nobody'}")
 
 # From the file itself, because the resolved text does not tell a default from somebody's own setting, which is allowed.
 # "-" and not ":-", so that an empty setting reaches the service, which refuses it.

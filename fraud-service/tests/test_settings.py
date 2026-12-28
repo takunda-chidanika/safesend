@@ -66,3 +66,17 @@ def test_refuses_an_address_of_the_keys_that_is_no_web_address(url: str):
 
 def test_never_shows_the_password():
     assert "dummy-password" not in repr(Settings.from_environment(GOOD))
+
+
+@pytest.mark.parametrize("key", [None, "", " "])
+def test_without_a_key_the_ai_is_off(key: str | None):
+    environment = GOOD if key is None else {**GOOD, "OPENAI_API_KEY": key}
+
+    assert Settings.from_environment(environment).openai_api_key is None
+
+
+def test_reads_the_key_of_the_ai_and_never_shows_it():
+    settings = Settings.from_environment({**GOOD, "OPENAI_API_KEY": "dummy-key\n"})
+
+    assert settings.openai_api_key == "dummy-key"
+    assert "dummy-key" not in repr(settings)
