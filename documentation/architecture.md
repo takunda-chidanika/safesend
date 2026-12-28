@@ -79,6 +79,17 @@ The money rules in `domain` know nothing about Spring, HTTP or the database. The
 
 The Python service is stricter: its `service` never imports `repository` or `client`. The interfaces it needs are in `service/`, next to those of the use cases, and its own template checks that.
 
+## How the case service gets a summary
+
+A summary only helps the analyst, so no payment and no decision ever waits for it.
+
+- **A job asks, not the Kafka listener.** `SummaryService` looks for open cases without a summary and asks the fraud service through `client/`. The call happens outside any database transaction, so a slow answer holds no lock and no connection.
+- **The job has a thread of its own**, `summaryThread`. All other `@Scheduled` methods share one thread with the outbox relay, which sends the analysts' decisions to the wallet. Anything that calls another service must not run on that shared thread.
+- **The summary and its audit entry are saved in one transaction**, under the same lock on the case that a decision takes. So two copies of the service save one summary, and one that arrives after the decision is dropped.
+- **It is in its own table**, `case_summaries`, because a decided case can never change, but a summary is kept for at most 30 days.
+
+**Service login.** A service that calls another one logs in at Keycloak as itself, with the client credentials of its own client. Its token has the role `internal`, which no person has. The called service checks it like any other token. Spring's own library fetches and replaces the token, and `config/` wires it into the HTTP client, so `client/` never sees it. The case service calling the fraud service is the only such call.
+
 ## Clean code rules
 
 - Names say what a thing does in business language: `reserveFunds`, not `processData`.

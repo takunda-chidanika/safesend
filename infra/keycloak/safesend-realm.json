@@ -54,11 +54,19 @@
       "lastName": "One",
       "credentials": [{ "type": "password", "value": "${DEMO_ANALYST_PASSWORD}", "temporary": false }],
       "realmRoles": ["analyst"]
+    },
+    {
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "username": "service-account-case-service",
+      "enabled": true,
+      "serviceAccountClientId": "case-service",
+      "realmRoles": ["internal"]
     }
   ],
   "scopeMappings": [
     { "client": "safesend-web", "roles": ["customer", "analyst"] },
-    { "client": "safesend-test", "roles": ["customer", "analyst"] }
+    { "client": "safesend-test", "roles": ["customer", "analyst"] },
+    { "client": "case-service", "roles": ["internal"] }
   ],
   "clients": [
     {
@@ -103,6 +111,40 @@
       "webOrigins": [],
       "fullScopeAllowed": false,
       "attributes": { "use.refresh.tokens": "false" },
+      "defaultClientScopes": ["basic", "roles"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "safesend-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "safesend-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "case-service",
+      "description": "The case service itself, when it asks the fraud service for a summary. No person logs in with it",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CASE_SERVICE_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "fullScopeAllowed": false,
+      "attributes": {
+        "client_credentials.use_refresh_token": "false",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
       "defaultClientScopes": ["basic", "roles"],
       "optionalClientScopes": [],
       "protocolMappers": [
