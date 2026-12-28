@@ -39,6 +39,20 @@ const APPROVED = {
   resolvedBy: ME,
   note: 'By phone',
 };
+const SUMMARY = {
+  writtenBy: 'AI',
+  whatHappened: 'A first payment of a large amount to this account was held.',
+  reasons: [
+    { code: 'NEW_RECIPIENT', explanation: 'No earlier payment went to this account.' },
+    { code: 'SOME_NEW_RULE', explanation: 'A newer check also fired.' },
+  ],
+  whatToCheck: ['Ask the sender about the recipient.', 'Compare with earlier payments.'],
+  createdAt: '2026-12-28T10:15:30.123456Z',
+};
+const FROM_AI = 'Written by AI. It can be wrong. You decide.';
+const FROM_RULES = 'Put together from the reasons, without AI.';
+const NOT_READY = 'The summary is not ready. You can decide without it.';
+const NONE = 'There is no summary for this case.';
 
 describe('CasePage', () => {
   let server: HttpTestingController;
@@ -51,6 +65,15 @@ describe('CasePage', () => {
   const alert = () => page().querySelector('[role=alert]')?.textContent;
   const button = (name: string, within: ParentNode = page()) =>
     [...within.querySelectorAll('button')].find((item) => item.textContent?.trim() === name);
+
+  const section = (title: string) =>
+    [...page().querySelectorAll('section')].find(
+      (item) => item.querySelector('h2')?.textContent?.trim() === title,
+    );
+  const texts = (within: ParentNode, selector: string) =>
+    [...within.querySelectorAll(selector)].map((item) =>
+      item.textContent?.replace(/\s+/g, ' ').trim(),
+    );
 
   /** Waits for exactly one call, and leaves its answer to the test. */
   const call = async (method: 'GET' | 'POST'): Promise<TestRequest> => {
@@ -167,6 +190,178 @@ describe('CasePage', () => {
       await click('Try again');
       await answerRead();
       expect(note()).not.toBeNull();
+    });
+  });
+
+  describe('summary', () => {
+    const summary = () => section('Summary')!;
+
+    it('labels a summary by AI before its text, and keeps the rules that fired', async () => {
+      await answerRead({ ...OPEN, summary: SUMMARY });
+
+      const all = summary().textContent!;
+      expect(all).toContain(FROM_AI);
+      expect(all).not.toContain('without AI');
+      expect(all.indexOf(FROM_AI)).toBeLessThan(all.indexOf(SUMMARY.whatHappened));
+      expect(all).toContain(SUMMARY.whatHappened);
+      expect(texts(summary(), 'h2, h3')).toEqual([
+        'Summary',
+        'What happened',
+        'The rules, explained',
+        'What to check',
+      ]);
+      const lists = summary().querySelectorAll('ul');
+      expect(texts(lists[0], 'li strong')).toEqual([
+        'The sender has never paid this account before',
+        'Some new rule (SOME_NEW_RULE)',
+      ]);
+      expect(texts(lists[0], 'li div')).toEqual(SUMMARY.reasons.map((reason) => reason.explanation));
+      expect(texts(lists[1], 'li')).toEqual(SUMMARY.whatToCheck);
+      expect(texts(section('Why it is held')!, 'li')).toEqual([
+        'The sender has never paid this account before',
+        'Some new rule (SOME_NEW_RULE)',
+      ]);
+    });
+
+    it('says that a summary by the rules was made without AI', async () => {
+      await answerRead({ ...OPEN, summary: { ...SUMMARY, writtenBy: 'RULES' } });
+      expect(summary().textContent).toContain(FROM_RULES);
+      expect(summary().textContent).not.toContain('Written by AI');
+      expect(summary().textContent).toContain(SUMMARY.whatHappened);
+    });
+
+    it.each(['SOMETHING_NEW', 'rules', ''])(
+      'treats the unknown writer "%s" like AI',
+      async (writtenBy) => {
+        await answerRead({ ...OPEN, summary: { ...SUMMARY, writtenBy } });
+        expect(summary().textContent).toContain(FROM_AI);
+        expect(summary().textContent).not.toContain('without AI');
+      },
+    );
+
+    it('leaves out a part that has nothing in it', async () => {
+      await answerRead({ ...OPEN, summary: { ...SUMMARY, reasons: [], whatToCheck: [] } });
+      expect(texts(summary(), 'h2, h3')).toEqual(['Summary', 'What happened']);
+      expect(summary().querySelector('ul')).toBeNull();
+    });
+
+    it.each([
+      ['null', { ...OPEN, summary: null }],
+      ['missing', OPEN],
+    ])('says that it is not ready when it is %s, and asks only once', async (_, found) => {
+      await answerRead(found);
+      expect(summary().textContent).toContain(NOT_READY);
+      expect(summary().textContent).not.toContain('AI');
+      expect(section('Why it is held')!.textContent).toContain('has never paid this account');
+      // server.verify() after each test proves that nothing asks again.
+    });
+
+    it.each([
+      ['Approve', 'APPROVE'],
+      ['Reject', 'REJECT'],
+    ] as const)('can %s without a summary', async (button_, decision) => {
+      await answerRead({ ...OPEN, summary: null });
+      const request = await decide(button_);
+      expect(request.request.body).toEqual({ decision, note: 'By phone' });
+    });
+
+    it.each([
+      ['null', { ...SUMMARY, reasons: null, whatToCheck: null }],
+      [
+        'missing',
+        { writtenBy: 'AI', whatHappened: SUMMARY.whatHappened, createdAt: SUMMARY.createdAt },
+      ],
+    ])('takes a %s list as empty, and can still approve', async (_, broken) => {
+      await answerRead({ ...OPEN, summary: broken });
+
+      expect(texts(summary(), 'h2, h3')).toEqual(['Summary', 'What happened']);
+      expect(summary().querySelector('ul')).toBeNull();
+      const request = await decide();
+      expect(request.request.body).toEqual({ decision: 'APPROVE', note: 'By phone' });
+    });
+
+    it('still shows the summary after a decision', async () => {
+      await answerRead({ ...OPEN, summary: SUMMARY });
+      (await decide()).flush({ ...APPROVED, summary: SUMMARY });
+      await harness.fixture.whenStable();
+
+      expect(page().querySelector('.outcome')?.textContent).toContain('Your decision is saved');
+      expect(summary().textContent).toContain(SUMMARY.whatHappened);
+      expect(summary().textContent).toContain(FROM_AI);
+      expect(summary().textContent).not.toContain(NONE);
+    });
+
+    it('shows the summary of a decided case', async () => {
+      await answerRead({ ...APPROVED, summary: SUMMARY });
+      expect(summary().textContent).toContain(SUMMARY.whatHappened);
+      expect(summary().textContent).toContain(FROM_AI);
+    });
+
+    it('does not offer a decision about a decided case without one', async () => {
+      await answerRead(APPROVED);
+      expect(summary().textContent).toContain(NONE);
+      expect(summary().textContent).not.toContain('You can decide');
+    });
+
+    it('stops saying "you can decide" once somebody else has decided', async () => {
+      await answerRead();
+      await fail(await decide(), 409);
+      await fail(await call('GET'), 503);
+      await vi.waitFor(() => expect(summary().textContent).toContain(NONE));
+      expect(summary().textContent).not.toContain('You can decide');
+    });
+
+    it('shows HTML in every text as text', async () => {
+      const html = (name: string) => `<img src=x onerror="alert('${name}')"><b>${name}</b>`;
+      await answerRead({
+        ...OPEN,
+        summary: {
+          ...SUMMARY,
+          writtenBy: html('writer'),
+          whatHappened: html('happened'),
+          reasons: [{ code: '<i>CODE</i>', explanation: html('explanation') }],
+          whatToCheck: [html('check')],
+        },
+      });
+
+      for (const text of [html('happened'), html('explanation'), html('check'), '<i>code</i>']) {
+        expect(summary().textContent).toContain(text);
+      }
+      expect(summary().querySelector('img, b, i, script')).toBeNull();
+      expect(summary().textContent).toContain(FROM_AI);
+    });
+
+    it('shows the longest texts in full', async () => {
+      const long = {
+        ...SUMMARY,
+        whatHappened: 'a'.repeat(600),
+        reasons: Array.from({ length: 10 }, (_, i) => ({
+          code: `RULE_${i}`,
+          explanation: `${i}`.repeat(300),
+        })),
+        whatToCheck: ['x'.repeat(200), 'y'.repeat(200), 'z'.repeat(200)],
+      };
+      await answerRead({ ...OPEN, summary: long });
+
+      for (const text of [
+        long.whatHappened,
+        ...long.reasons.map((reason) => reason.explanation),
+        ...long.whatToCheck,
+      ]) {
+        expect(summary().textContent).toContain(text);
+      }
+    });
+
+    it('is gone after a logout in another tab', async () => {
+      await answerRead({ ...OPEN, summary: SUMMARY });
+      expect(document.body.textContent).toContain(SUMMARY.whatHappened);
+      const otherTab = new BroadcastChannel('safesend-login');
+      otherTab.postMessage('logout');
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
+      otherTab.close();
+      expect(document.body.textContent).not.toContain(SUMMARY.whatHappened);
+      expect(document.body.textContent).not.toContain('No earlier payment');
+      expect(document.body.textContent).not.toContain('Ask the sender');
     });
   });
 

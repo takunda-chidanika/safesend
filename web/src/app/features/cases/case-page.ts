@@ -108,6 +108,13 @@ export class CaseView implements OnInit {
     () => this.found()?.status === 'OPEN' && !this.taken() && !this.missing(),
   );
   protected readonly reasons = computed(() => this.found()?.reasons.map(reasonText) ?? []);
+  protected readonly explained = computed(
+    () =>
+      this.found()?.summary?.reasons?.map(({ code, explanation }) => ({
+        rule: reasonText(code),
+        explanation,
+      })) ?? [],
+  );
   protected readonly byMe = computed(() => {
     const by = this.found()?.resolvedBy;
     return !!by && by === this.session.userId();
