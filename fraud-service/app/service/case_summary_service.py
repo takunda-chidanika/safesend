@@ -15,5 +15,5 @@ class CaseSummaryService(Protocol):
         ...
 
     async def delete_expired(self) -> None:
-        """Deletes the summaries that are older than 30 days. The audit log stays."""
+        """Deletes the summaries that are older than 29 days, so none gets older than 30. The audit log stays."""
         ...

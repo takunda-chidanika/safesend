@@ -76,9 +76,10 @@ The reasons are in `documentation/adr/0013-comparing-the-fraud-rules.md`.
 - **Only for our own services:** the token needs the role `internal`, without `customer` or `analyst`. The gateway has no route to this address.
 - **Only the reasons that really decided** are in it. In `SHADOW` that is the old check, which has no score.
 - **The history is the one of that moment.** The query is the one of scoring, but it ends where this payment was decided (`decided_at`). Later payments change nothing.
+- **The limit of that:** it is what scoring saw as long as payments are saved in the order of `decided_at`. That is not so if the clock is set back, if the old rule saves another payment of the sender at the same moment, or for the demo payments of `infra/seed/rules-fraud.sql`, which are added later with dates in the past. Then the text of a summary can be a little wrong, but never a decision.
 - **"Automatically approved"** means approved by this service. It does not know which held payments a person released later.
 - **Written once:** `summaries` has one row per payment, saved in one transaction with its audit entry. If two requests arrive at the same moment, PostgreSQL lets one save, and both get that summary.
-- **Deleted after 30 days** by a job that runs a minute after the start and then daily, so a row can be up to a day older. After a failure it tries again in an hour. The audit log stays.
+- **Gone within 30 days:** a job deletes what is older than 29 days. It runs a minute after the start and then every 23 hours, so no row reaches 30 days. After a failure it tries again in an hour. A row can only live longer if the job keeps failing or the service is off. The audit log stays.
 - **Scoring does not wait for it:** summaries have two database connections of their own, and each step gives up after 3 seconds.
 
 | Answer | When |

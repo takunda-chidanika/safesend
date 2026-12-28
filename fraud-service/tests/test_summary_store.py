@@ -12,7 +12,7 @@ import pytest
 from app.config import daily_job
 from app.domain import new_rules, old_rule
 from app.domain.caller import Caller
-from app.domain.case_summary import CaseFacts, CaseSummary, SavedSummary, plain_summary
+from app.domain.case_summary import KEEP, CaseFacts, CaseSummary, SavedSummary, plain_summary
 from app.domain.errors import SummaryNotFound, SummaryUnavailable
 from app.domain.money import Money
 from app.domain.new_rules import NewResult
@@ -213,11 +213,11 @@ async def test_without_an_audit_entry_there_is_no_summary(saved: asyncpg.Pool):
     assert await counts(saved) == (1, 1)
 
 
-# --- Deleted after 30 days
+# --- Gone within 30 days
 
 
-async def test_deletes_only_summaries_older_than_30_days_and_keeps_the_audit_log(saved: asyncpg.Pool):
-    store, days = PostgresSummaryStore(saved), timedelta(days=30)
+async def test_deletes_only_summaries_older_than_29_days_and_keeps_the_audit_log(saved: asyncpg.Pool):
+    store, days = PostgresSummaryStore(saved), KEEP
     kept = []
     for age in (days + MOMENT, days, days - MOMENT):
         request, _ = await score(saved)
@@ -234,10 +234,18 @@ async def test_deletes_only_summaries_older_than_30_days_and_keeps_the_audit_log
     assert await saved.fetch("SELECT * FROM audit_log ORDER BY id") == entries
 
 
+def test_no_row_gets_older_than_30_days():
+    """The privacy notice promises that, also if the job has just missed a row and then fails once."""
+    longest_wait = timedelta(seconds=daily_job.NEXT_SECONDS + daily_job.RETRY_SECONDS)
+
+    assert KEEP == timedelta(days=29)
+    assert KEEP + longest_wait <= timedelta(days=30)
+
+
 async def test_after_the_deletion_a_summary_can_be_written_again(saved: asyncpg.Pool):
     request, _ = await score(saved)
     first = await service(saved).summarize(request.transfer.id, SERVICE)
-    await saved.execute("UPDATE summaries SET created_at = created_at - interval '31 days'")
+    await saved.execute("UPDATE summaries SET created_at = created_at - interval '30 days'")
 
     await service(saved).delete_expired()
     assert await counts(saved) == (0, 1)
@@ -248,7 +256,7 @@ async def test_after_the_deletion_a_summary_can_be_written_again(saved: asyncpg.
 
 
 async def test_the_job_goes_on_after_a_failure(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
-    for wait in ("START_SECONDS", "RETRY_SECONDS", "DAY_SECONDS"):
+    for wait in ("START_SECONDS", "RETRY_SECONDS", "NEXT_SECONDS"):
         monkeypatch.setattr(daily_job, wait, 0)
     runs = 0
 

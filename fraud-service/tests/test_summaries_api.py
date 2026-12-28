@@ -14,6 +14,7 @@ import pytest
 from app.config import daily_job
 from app.config.settings import Settings
 from app.enums.mode import Mode
+from app.repository import postgres_summary_store
 from tests.events import requested
 from tests.keycloak import LocalKeycloak, State, claims, local_keycloak
 from tests.test_comparison_api import assert_problem, bad_tokens
@@ -192,7 +193,7 @@ async def test_old_summaries_are_deleted_soon_after_the_start(
     request, _ = await score(saved)
     async with serving(replace(settings, jwt_keys_url=keycloak.keys_url)) as web:
         assert (await ask(web, service_token(keycloak), body(request.transfer.id))).status == 200
-    await saved.execute("UPDATE summaries SET created_at = created_at - interval '31 days'")
+    await saved.execute("UPDATE summaries SET created_at = created_at - interval '30 days'")
 
     async with serving(settings):
         async def gone() -> bool:
@@ -201,7 +202,13 @@ async def test_old_summaries_are_deleted_soon_after_the_start(
         await eventually(gone)
 
 
-async def test_payments_are_scored_while_summaries_hang(world: World, keycloak: LocalKeycloak):
+async def test_payments_are_scored_while_summaries_hang(
+    world: World, keycloak: LocalKeycloak, monkeypatch: pytest.MonkeyPatch
+):
+    # Longer than normal, so that the calls still wait when the payment is done, also on a slow machine.
+    for limit in ("STORE_SECONDS", "CONNECTION_SECONDS"):
+        monkeypatch.setattr(postgres_summary_store, limit, 10)
+    monkeypatch.setattr("app.main.SUMMARY_QUERY_SECONDS", 10)
     first, second = requested(amount="5000.00"), requested()
     async with serving(replace(world.settings, fraud_mode=Mode.SHADOW, jwt_keys_url=keycloak.keys_url)) as web:
         await world.send(first)

@@ -10,7 +10,7 @@ CREATE TABLE summaries (
     -- A list of [code, explanation].
     reasons       jsonb NOT NULL CHECK (jsonb_array_length(reasons) BETWEEN 1 AND 10),
     what_to_check varchar(200)[] NOT NULL CHECK (cardinality(what_to_check) BETWEEN 1 AND 3),
-    -- Deleted 30 days after this.
+    -- The daily job deletes a row by this time.
     created_at    timestamptz NOT NULL
 );
 

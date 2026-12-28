@@ -14,9 +14,11 @@ from app.domain.sender_history import SenderHistory
 from app.enums.reason import Reason
 from app.enums.written_by import WrittenBy
 
-# The privacy notice promises this. Afterwards a new request would write the summary again. The case service prevents
-# that: it only asks for cases that are younger.
-KEEP = timedelta(days=30)
+# The privacy notice promises at most 30 days. The job runs once a day, so a row can wait almost a day longer than this.
+# With 29 days it is still gone in time. Only if the job keeps failing, or the service is off, can a row live longer.
+# After that a new request would write the summary again. The case service has to prevent that, by not asking about old
+# cases.
+KEEP = timedelta(days=29)
 
 # Agreed with the case service, which saves the text and shows it.
 MAX_WHAT_HAPPENED = 600
@@ -130,7 +132,7 @@ _EXPLANATIONS: dict[str, Callable[[SenderHistory], str]] = {
         f"This was the sender's payment number {history.near_limit_in_24_hours + 1} of {NEAR_LIMIT_LOWEST} to "
         f"{NEAR_LIMIT_HIGHEST} {CURRENCY} within {NEAR_LIMIT_WINDOW // timedelta(hours=1)} hours."),
     AMOUNT_AT_OR_OVER_LIMIT: lambda _: (
-        f"The amount is {REVIEW_LIMIT} {CURRENCY} or more. A person always looks at such a payment."),
+        f"The amount is {REVIEW_LIMIT} {CURRENCY} or more. Such a payment is never approved automatically."),
 }
 # What to look at, never what to decide.
 _CHECKS: dict[str, str] = {

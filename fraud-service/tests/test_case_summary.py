@@ -8,9 +8,13 @@ import pytest
 from app.domain.caller import Caller, internal_refusal
 from app.domain.case_summary import CaseFacts, CaseSummary, ReasonText, plain_summary
 from app.domain.money import Money
-from app.domain.old_rule import AMOUNT_AT_OR_OVER_LIMIT
+from app.domain.new_rules import NewResult, decision_for
+from app.domain.old_rule import AMOUNT_AT_OR_OVER_LIMIT, REVIEW_LIMIT, decide
 from app.domain.sender_history import SenderHistory
+from app.domain.verdict import Verdict
 from app.enums.access_refusal import AccessRefusal
+from app.enums.decision import Decision
+from app.enums.mode import Mode
 from app.enums.reason import Reason
 from app.enums.written_by import WrittenBy
 
@@ -31,10 +35,19 @@ def explained(*reasons: str) -> dict[str, str]:
     (Reason.NEW_ACCOUNT_LARGE,
      "The amount is over 3000.00 USD, and the sender had fewer than 5 automatically approved payments."),
     (Reason.JUST_UNDER_LIMIT, "This was the sender's payment number 3 of 4500.00 to 4999.99 USD within 24 hours."),
-    (AMOUNT_AT_OR_OVER_LIMIT, "The amount is 5000.00 USD or more. A person always looks at such a payment."),
+    (AMOUNT_AT_OR_OVER_LIMIT, "The amount is 5000.00 USD or more. Such a payment is never approved automatically."),
 ])
 def test_explains_each_reason(code: str, text: str):
     assert explained(code) == {code: text}
+
+
+@pytest.mark.parametrize("mode", Mode)
+@pytest.mark.parametrize("points", [0, 40, 70])
+def test_a_payment_over_the_limit_is_really_never_approved(mode: Mode, points: int):
+    """The text about the limit says so, and it must be true in every mode."""
+    new = None if mode is Mode.LEGACY else NewResult(points, decision_for(points), ("A_REASON",))
+
+    assert Verdict(mode, decide(Money(REVIEW_LIMIT)), new).final.decision is not Decision.APPROVE
 
 
 def test_explains_several_reasons_in_their_order():

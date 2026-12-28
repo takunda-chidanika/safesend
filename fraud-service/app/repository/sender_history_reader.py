@@ -27,8 +27,12 @@ READ_HISTORY = """
     FROM transfer_history JOIN decisions USING (transfer_id)
     WHERE sender_account_id = $1
 """
-# The same history for a payment of the past: only what was saved before it ($8). Scoring saw exactly that, because it
-# handles one payment of a sender at a time. The time of the event would be wrong here, because events can arrive late.
+# The same history for a payment of the past: only what was decided before it ($8). The time of the event would be wrong
+# here, because events can arrive late.
+# This is what scoring saw as long as payments are saved in the order of decided_at. That is not so if the clock is set
+# back, if the old rule saves a payment without the lock at the same moment, or for the demo payments of
+# infra/seed/rules-fraud.sql, which are added later with dates in the past. Only the text of a summary can then be a
+# little wrong, never a decision.
 READ_PAST_HISTORY = READ_HISTORY + "AND decided_at < $8"
 
 
