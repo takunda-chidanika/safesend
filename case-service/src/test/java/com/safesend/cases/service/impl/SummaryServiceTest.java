@@ -31,6 +31,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.JsonNode;
@@ -55,6 +58,8 @@ class SummaryServiceTest extends CaseTest {
     private AuditLogRepository auditLog;
     @Autowired
     private OAuth2AuthorizedClientService tokens;
+    @Autowired
+    private ScheduledTaskHolder schedule;
 
     private final MovingClock clock = new MovingClock();
     private SummaryServiceImpl service;
@@ -238,7 +243,7 @@ class SummaryServiceTest extends CaseTest {
 
         service.addMissing();
 
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(8));
         assertThat(summariesOf(id)).isZero();
         assertThat(summariesOf(other)).isEqualTo(1);
         assertThat(output.getAll()).contains("fraud did not answer");
@@ -294,6 +299,26 @@ class SummaryServiceTest extends CaseTest {
         service.addMissing();
         assertThat(summariesOf(id)).isEqualTo(1);
         assertThat(summariesOf(decided)).isZero();
+        assertNothingLeaked(output);
+    }
+
+    /** It accepts the connection but never answers. The limit for a token is 5 seconds. */
+    @Test
+    void aHangingKeycloakEndsTheTryAndLaterItWorksAgain(CapturedOutput output) {
+        FRAUD.hangOnTokens();
+        UUID id = insertCase("5000.00", 0);
+        long start = System.nanoTime();
+
+        service.addMissing();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start))
+                .isBetween(Duration.ofSeconds(4), Duration.ofSeconds(8));
+        assertThat(FRAUD.asked(transferOf(id))).isZero();
+        assertThat(output.getAll()).contains("No summary for case " + id + " yet, Keycloak gave no token");
+        FRAUD.giveTokens(200, 300);
+        clock.pass(5);
+        service.addMissing();
+        assertThat(summariesOf(id)).isEqualTo(1);
         assertNothingLeaked(output);
     }
 
@@ -374,6 +399,34 @@ class SummaryServiceTest extends CaseTest {
         assertThat(status(old)).isEqualTo("OPEN");
         assertThat(entries(old)).hasSize(1);
         assertThat(json(get("/api/cases/" + old)).get("summary").isNull()).isTrue();
+    }
+
+    @Test
+    void aDeletionThatFailsIsTriedAgainWithinAnHour(CapturedOutput output) {
+        UUID old = insertCase("5000.00", 40);
+        service.addMissing();
+        openedDaysAgo(old, 30);
+
+        db.sql("""
+                CREATE TRIGGER broken BEFORE DELETE ON case_summaries
+                FOR EACH ROW EXECUTE FUNCTION refuse_change()""").update();
+        try {
+            service.deleteExpired();
+        } finally {
+            db.sql("DROP TRIGGER broken ON case_summaries").update();
+        }
+        assertThat(summariesOf(old)).isEqualTo(1);
+        assertThat(output.getAll()).contains("Old summaries could not be deleted").doesNotContain("\tat ");
+
+        service.deleteExpired();
+        service.deleteExpired();
+
+        assertThat(summariesOf(old)).isZero();
+        assertThat(output.getAll()).containsOnlyOnce("Deleted 1 summaries").doesNotContain("Deleted 0");
+        assertThat(schedule.getScheduledTasks()).map(ScheduledTask::getTask)
+                .filteredOn(task -> task.toString().contains("SummaryServiceImpl.deleteExpired")).singleElement()
+                .isInstanceOfSatisfying(FixedDelayTask.class,
+                        task -> assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1)));
     }
 
     @Test

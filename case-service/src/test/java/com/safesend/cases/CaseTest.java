@@ -40,7 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "cases.relay.delay=1d",
         "cases.summaries.delay=1d",
-        "cases.summaries.time-limit=1s",
+        "cases.summaries.time-limit=3s",
         "spring.kafka.producer.properties[max.block.ms]=3000",
         "spring.kafka.producer.properties[request.timeout.ms]=2000",
         "spring.kafka.producer.properties[delivery.timeout.ms]=3000"})

@@ -10,6 +10,8 @@ This is the planned list. Licences can change between versions, so confirm each 
 | Bouncy Castle (gateway, brought in by Spring Cloud) | MIT | Yes, 1.86 |
 | Spring Security, with Nimbus JOSE + JWT, which contains Gson (wallet service, gateway, case service) | Apache 2.0 | Yes, 7.2.1 and 10.9.1 |
 | Spring Security OAuth 2 client, with Nimbus OAuth 2.0 SDK, Content Type, LangTag and JCIP annotations (case service) | Apache 2.0 | Yes, 7.2.1, 11.38.2, 2.3, 1.7 and 1.0-1 |
+| json-smart and accessors-smart (case service, brought in by the Nimbus OAuth 2.0 SDK) | Apache 2.0 | Yes, both 2.6.1 |
+| ASM (case service, brought in by accessors-smart) | BSD 3-Clause | Yes, 9.11.1 |
 | Hibernate ORM | Apache 2.0 or LGPL 2.1, depending on version | No |
 | Flyway Community | Apache 2.0 | No |
 | Apache Kafka | Apache 2.0 | No |

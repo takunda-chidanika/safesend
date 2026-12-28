@@ -27,8 +27,8 @@ import org.springframework.transaction.support.TransactionOperations;
 class SummaryServiceImpl implements SummaryService {
 
     /**
-     * The privacy notice promises up to 30 days. The job runs once a day, so with 30 here a summary could stay for
-     * almost 31. This is the age of the case, which is never younger than its summary. The same limit decides which
+     * The privacy notice promises up to 30 days. With 30 here, a summary would stay longer whenever the job is late or
+     * fails. The day between leaves time for many more tries. This is the age of the case, which is never younger than its summary. The same limit decides which
      * cases are asked for, so a deleted summary is never asked for again. Fraud also uses 29 days.
      */
     private static final Duration KEPT_FOR = Duration.ofDays(29);
@@ -69,12 +69,18 @@ class SummaryServiceImpl implements SummaryService {
         }
     }
 
-    /** Not at a fixed hour, because a demo computer is often off then. A little less than a day, so 29 days stay below 30. */
+    /** Every hour, so that a run that failed is soon repeated. Usually there is nothing to delete, and then no line. */
     @Override
-    @Scheduled(initialDelayString = "1m", fixedDelayString = "23h")
+    @Scheduled(initialDelayString = "1m", fixedDelayString = "1h")
     public void deleteExpired() {
-        int deleted = summaries.deleteOfCasesOpenedUntil(expired());
-        log.info("Deleted {} summaries of cases that were opened 29 days ago or earlier", deleted);
+        try {
+            int deleted = summaries.deleteOfCasesOpenedUntil(expired());
+            if (deleted > 0) {
+                log.info("Deleted {} summaries of cases that were opened 29 days ago or earlier", deleted);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Old summaries could not be deleted and will be tried again in an hour, {}", nameOf(e));
+        }
     }
 
     /** Cases that never failed come first. Otherwise a few old ones that always fail slowly could use up all the time. */

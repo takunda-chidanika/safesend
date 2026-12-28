@@ -9,6 +9,9 @@ public interface SummaryService {
      */
     void addMissing();
 
-    /** Deletes the summaries of cases that were opened 29 days ago or earlier. The cases and the audit log stay. */
+    /**
+     * Deletes the summaries of cases that were opened 29 days ago or earlier. The cases and the audit log stay. A
+     * failure is logged and tried again later.
+     */
     void deleteExpired();
 }

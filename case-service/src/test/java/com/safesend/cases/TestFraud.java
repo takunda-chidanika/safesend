@@ -46,6 +46,7 @@ public final class TestFraud implements AutoCloseable {
     private final CountDownLatch closed = new CountDownLatch(1);
     private final HttpServer server;
     private final Set<String> accepted = ConcurrentHashMap.newKeySet();
+    private volatile boolean tokensHang;
     private volatile int tokenStatus = 200;
     private volatile int tokenSeconds = 300;
 
@@ -94,8 +95,14 @@ public final class TestFraud implements AutoCloseable {
 
     /** From now on Keycloak answers with this status, and its tokens last this long. */
     public void giveTokens(int status, int seconds) {
+        tokensHang = false;
         tokenStatus = status;
         tokenSeconds = seconds;
+    }
+
+    /** Keycloak accepts the connection but never answers, until {@link #giveTokens} is called. */
+    public void hangOnTokens() {
+        tokensHang = true;
     }
 
     /** As after new signing keys: the tokens given out so far are refused from now on. */
@@ -143,6 +150,10 @@ public final class TestFraud implements AutoCloseable {
     }
 
     private void token(HttpExchange exchange) throws IOException {
+        if (tokensHang) {
+            // Without closing the exchange, the caller goes on waiting.
+            return;
+        }
         try (exchange) {
             List<String> form = Arrays.stream(text(exchange).split("&"))
                     .map(field -> URLDecoder.decode(field, StandardCharsets.UTF_8)).toList();

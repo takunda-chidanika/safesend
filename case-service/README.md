@@ -71,7 +71,7 @@ A short text for the analyst: what happened, which rules fired and what to check
 - **The answer is not trusted.** Its size, fields and lengths are checked before it is saved. A screen must show it as text, never as HTML.
 - **Two copies of this service** may both ask. Fraud gives both the same text, and only the first one is saved, with one audit entry.
 - **If the case is decided first, the summary is dropped.** So a decided case never shows a text that the analyst could not have seen.
-- **A summary is kept for up to 30 days.** A job deletes it once its case is 29 days old, and older cases are not asked for. The job runs once a day and one minute after each start, so with a limit of 30 a summary could stay for almost 31 days. The case and the audit log stay.
+- **A summary is kept for up to 30 days.** A job deletes it once its case is 29 days old, and older cases are not asked for. The job runs one minute after each start and then every hour. If it fails, the day between 29 and 30 leaves time for more tries. While the service is off, nothing is deleted. The case and the audit log stay.
 - The log names the case and the kind of failure, such as `fraud answered 404` or `Keycloak gave no token`, never the text, the token or the secret.
 
 ## Login
