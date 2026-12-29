@@ -72,7 +72,10 @@ Licences can change between versions, so each one was compared with the exact ve
 | Jakarta Annotations and Transactions APIs (inside Spring Boot) | EPL 2.0 or GPL 2.0 with Classpath Exception, used under EPL | Yes, 3.0.0 and 2.0.1 |
 | springdoc-openapi with Swagger UI. Swagger UI holds parts under MIT, BSD 3-Clause and MPL 2.0 | Apache 2.0 | Yes, 3.3.1 and 5.36.0 |
 | PostgreSQL JDBC driver | BSD 2-Clause | Yes, 42.7.15 |
-| Python image, jsonschema (contract check only). The image also holds operating system packages under their own licences, some of them GPL | PSF License 2.0, MIT | Yes, 3.14.11 and 4.26.0 |
+| Python image of the fraud service. It also holds operating system packages under their own licences, some of them GPL | PSF License 2.0 | Yes, 3.13.18 |
+| Python image, jsonschema (checks and tests only). The image also holds operating system packages under their own licences, some of them GPL | PSF License 2.0, MIT | Yes, 3.14.11 and 4.26.0 |
+| Node.js image (web build only). It also holds Alpine packages and other parts under their own licences | MIT | Yes, 24.24.0 |
+| Maven Wrapper (`mvnw`, `mvnw.cmd` and `.mvn/wrapper` in the three Java services). It downloads Apache Maven 3.10.2. Text below | Apache 2.0 | Yes, 3.3.4 |
 
 Product names belong to their owners. Using them here does not suggest endorsement.
 
@@ -106,6 +109,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+### Maven Wrapper, in `wallet-service`, `gateway` and `case-service`
+
+Licensed under Apache 2.0. The full text is in `documentation/licences/Apache-2.0.txt`. The notice of the project:
+
+```text
+Apache Maven Wrapper
+Copyright 2013-2022 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+The original idea and initial implementation of the maven-wrapper module is derived
+from the Gradle Wrapper which was written originally by Hans Dockter and Adam Murdoch.
+Copyright 2007 the original author or authors.
 ```
 
 ### Fonts, inside `documentation/system-design.svg`

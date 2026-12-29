@@ -376,7 +376,7 @@ safesend/
     architecture.md code structure for every service
     c4/
     adr/            one page per decision
-    requirements.md user stories with acceptance criteria
+    licences/       licence texts of copied files
   legal/            terms, privacy, checklist before real use
   policies/         data, security, AI use, incidents
   LICENSE  SECURITY.md  CONTRIBUTING.md  CODE_OF_CONDUCT.md  THIRD_PARTY_NOTICES.md
