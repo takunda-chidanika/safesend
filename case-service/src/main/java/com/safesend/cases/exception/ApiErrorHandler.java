@@ -81,7 +81,7 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(error, problem, headers, status, request);
     }
 
-    /** The only typed value is the case ID. Spring's own message would repeat what was sent. */
+    /** The only typed values are the IDs of a case or an event. Spring's own message would repeat what was sent. */
     @Override
     protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException error, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {

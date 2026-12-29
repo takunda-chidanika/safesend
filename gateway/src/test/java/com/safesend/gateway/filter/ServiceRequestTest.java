@@ -103,6 +103,32 @@ class ServiceRequestTest extends GatewayTest {
         assertThat(received.text()).isEqualTo(DECISION);
     }
 
+    /** The status belongs to the list of cases only. */
+    @Test
+    void theSetAsideEventsArriveWithoutAQueryOrAnythingElseFromTheCaller() {
+        String[] headers = {login(token), "Accept: application/json", "API-Version: 1", "Idempotency-Key: key",
+                "X-Forwarded-For: 1.2.3.4", "X-User-Id: admin", "Cookie: session=1"};
+        send(request("GET " + SET_ASIDE + "?status=OPEN&limit=1&x=%20", headers));
+        send(post(REPLAY + "?status=OPEN&force=true", "", headers));
+
+        assertThat(CASE_SERVICE.received()).extracting(Received::requestLine)
+                .containsExactly("GET " + SET_ASIDE + " HTTP/1.1", "POST " + REPLAY + " HTTP/1.1");
+        assertThat(CASE_SERVICE.received()).allSatisfy(received -> {
+            assertThat(received.headers()).extracting(header -> header.split(":")[0].toLowerCase())
+                    .contains("host", "user-agent", "authorization", "accept", "api-version")
+                    .isSubsetOf("host", "user-agent", "authorization", "accept", "api-version", "content-length");
+            assertThat(received.all("Authorization")).containsExactly("Bearer " + token);
+            assertThat(received.all("API-Version")).containsExactly("1");
+            assertThat(received.text()).isEmpty();
+        });
+    }
+
+    @Test
+    void aReplayWithABodyThatIsTooLargeIsRefused() {
+        assertProblem(send(post(REPLAY, "x".repeat(LIMIT + 1), login(token))), 413);
+        assertThat(CASE_SERVICE.arrived()).isZero();
+    }
+
     /** The comparison has no parameters and no body, so nothing but the token, version and format goes further. */
     @Test
     void theComparisonArrivesWithoutAQueryABodyOrAnythingElseFromTheCaller() {

@@ -161,7 +161,7 @@ Setting aside has three steps, always in this order:
 - If step 1 or 2 fails, the event stays where it is and is tried again without end. It is never passed over without both.
 - If the service stops between 2 and 3, there can be a second copy, but never a second audit entry.
 - An outage between the tries does not count as a try. After a restart or a rebalance the count starts again.
-- The payment then has no decision from this event. If it had none before, its money stays reserved until the event is run again. `infra/kafka/dead-letters.sh` lists these events and runs them again.
+- The payment then has no decision from this event. If it had none before, its money stays reserved until the cause is repaired and the event comes again. `infra/kafka/dead-letters.sh` lists these events and runs them again. The wallet also sends the event again by itself, at first after an hour and then once a day, see `documentation/adr/0015-ask-again-about-waiting-payments.md`.
 - Copies may be up to 2 MB, because the headers make an event larger than it was.
 
 The reasons are in ADR 0010.

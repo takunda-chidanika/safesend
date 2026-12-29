@@ -37,6 +37,7 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);
     private static final String CASES = "/api/cases";
+    private static final String SET_ASIDE_EVENTS = "/api/set-aside-events";
     private static final String COMPARISON = "/api/fraud/comparison";
 
     /** The service did not answer. Its own refusals are answers, and pass through without coming here. */
@@ -115,13 +116,19 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
 
     private static String nothingSent(HttpServletRequest request) {
         String advice = "SafeSend is not available right now. Nothing was sent, so try again later.";
-        return isAboutCases(request) || isTheComparison(request)
+        return isAboutCases(request) || isAboutSetAsideEvents(request) || isTheComparison(request)
                 ? advice : advice + " For a payment use the same Idempotency-Key.";
     }
 
     private static String resultUnknown(HttpServletRequest request) {
         if (isTheComparison(request)) {
             return "SafeSend did not answer completely. Reading the comparison changes nothing, so try again in a moment.";
+        }
+        if (isTheListOfSetAsideEvents(request)) {
+            return "SafeSend did not answer completely. Reading the list changes nothing, so try again in a moment.";
+        }
+        if (isAboutSetAsideEvents(request)) {
+            return "The result is unknown. It is safe to click again: a second click does nothing more.";
         }
         return isAboutCases(request)
                 ? "The result is unknown. It is safe to send the same request again: the same decision with the same note"
@@ -132,6 +139,14 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
     /** An address spelled in any other way reaches no service. */
     private static boolean isAboutCases(HttpServletRequest request) {
         return request.getRequestURI().equals(CASES) || request.getRequestURI().startsWith(CASES + "/");
+    }
+
+    private static boolean isTheListOfSetAsideEvents(HttpServletRequest request) {
+        return request.getRequestURI().equals(SET_ASIDE_EVENTS);
+    }
+
+    private static boolean isAboutSetAsideEvents(HttpServletRequest request) {
+        return isTheListOfSetAsideEvents(request) || request.getRequestURI().startsWith(SET_ASIDE_EVENTS + "/");
     }
 
     private static boolean isTheComparison(HttpServletRequest request) {

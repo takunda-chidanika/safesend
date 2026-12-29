@@ -7,12 +7,19 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import com.safesend.cases.CaseTest;
+import com.safesend.cases.domain.HeldPayment;
+import com.safesend.cases.domain.Money;
 import com.safesend.cases.domain.OutboxEvent;
+import com.safesend.cases.domain.ReviewRequest;
+import com.safesend.cases.enums.DecidedBy;
 import com.safesend.cases.repository.OutboxQueue;
+import com.safesend.cases.service.CaseOpeningService;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +39,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -41,6 +49,9 @@ class OutboxRelayTest extends CaseTest {
 
     @Autowired
     private OutboxRelay relay;
+
+    @Autowired
+    private CaseOpeningService openings;
 
     @Autowired
     private OutboxQueue queue;
@@ -151,6 +162,31 @@ class OutboxRelayTest extends CaseTest {
         String event = events(first).get(0);
         assertThat(published(first)).containsExactly(event, event);
         assertThat(published(second)).isEqualTo(events(second));
+    }
+
+    /** Fraud repeats its event more than an hour after the decision left. The wallet ignores it if it knows the ID. */
+    @Test
+    void aDecisionThatWasLostIsSentAgainByteForByte() {
+        UUID id = decided();
+        relay.publishPending();
+        db.sql("UPDATE outbox SET sent_at = now() - interval '2 hours' WHERE message_key = ?").param(senderOf(id)).update();
+
+        openings.open(new ReviewRequest(UUID.randomUUID(), UUID.randomUUID(), Instant.now(), paymentOf(id)));
+        relay.publishPending();
+        relay.publishPending();
+
+        String event = events(id).get(0);
+        assertThat(published(id)).containsExactly(event, event);
+        assertThat(unsent(id)).isZero();
+    }
+
+    private HeldPayment paymentOf(UUID id) {
+        JsonNode shown = json(get("/api/cases/" + id));
+        return new HeldPayment(UUID.fromString(shown.get("transferId").asString()),
+                UUID.fromString(shown.get("senderAccountId").asString()),
+                UUID.fromString(shown.get("recipientAccountId").asString()),
+                new Money(new BigDecimal(shown.get("amount").asString())), Optional.of(50),
+                List.of("AMOUNT_UNUSUAL", "NEW_RECIPIENT"), DecidedBy.NEW);
     }
 
     @Test

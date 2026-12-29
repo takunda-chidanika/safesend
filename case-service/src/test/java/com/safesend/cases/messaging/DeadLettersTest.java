@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 
 /** What is set aside, what never is, and what happens when setting aside fails. */
@@ -305,7 +304,7 @@ class DeadLettersTest extends EventTest {
     private void assertAnotherPartitionContinues(Held held) {
         waitForACase(publishGood((held.wrong().partition() + 1) % PARTITIONS));
         assertThat(casesFor(held.behind())).isZero();
-        var listener = (ConcurrentMessageListenerContainer<?, ?>) listeners.getListenerContainers().iterator().next();
+        var listener = scoredListener(listeners);
         waiting().untilAsserted(() -> assertThat(listener.getContainers()).as("one thread for each partition")
                 .hasSize(PARTITIONS).allSatisfy(thread -> assertThat(thread.getAssignedPartitions()).hasSize(1)));
     }
@@ -401,14 +400,5 @@ class DeadLettersTest extends EventTest {
     private static Exception wrongEvent() {
         return new ListenerExecutionFailedException("failed",
                 new WrongEvent(WrongEventReason.UNREADABLE_EVENT, "The event is not valid JSON"));
-    }
-
-    private static void sleep(Duration time) {
-        try {
-            Thread.sleep(time.toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
     }
 }

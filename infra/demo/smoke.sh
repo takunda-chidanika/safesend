@@ -2,8 +2,8 @@
 # Proves that a payment goes from request to its end: 100.00 is completed by itself, and 5000.00 waits for an
 # analyst. The analyst rejects one of those, which releases the money, and approves another, which moves it.
 # Also proves that a payment in another currency is refused, that nobody can use another customer's account, that
-# only an analyst can use the cases, that both gateways answer, and that only the listed addresses are open. Every
-# login and request goes through the load balancer.
+# only an analyst can use the cases and list the set-aside events, that both gateways answer, and that only the
+# listed addresses are open. Every login and request goes through the load balancer.
 # Needs: Docker with Compose, and the stack running (docker compose up -d --build --wait).
 # To check another stack, set COMPOSE_PROJECT_NAME and COMPOSE_ENV_FILES.
 #
@@ -131,6 +131,13 @@ check_cases_refused() {
   resolve "$token" "$id" APPROVE
   [ "$code" = "$expected" ] && ok "access: $who cannot decide about a case, $code" \
     || bad "access: $who decides about a case: ${code:-no answer}, expected $expected"
+}
+
+# Arguments: who can or cannot, their token or nothing, the expected status.
+check_set_aside() {
+  call "$2" GET /api/set-aside-events
+  [ "$code" = "$3" ] && ok "access: $1 list the set-aside events, $code" \
+    || bad "access: list of set-aside events, expected $3 because $1, but got ${code:-no answer}"
 }
 
 # Arguments: who, their user ID, the reason. The read and the payment above must each have an entry.
@@ -354,6 +361,11 @@ refused=$(query case "SELECT string_agg(action, ',' ORDER BY action) FROM audit_
   AND actor = '$CUSTOMER_1' AND outcome = 'REFUSED' AND reason_code = 'WRONG_ROLE'")
 [ "$refused" = LIST_CASES,READ_CASE,RESOLVE_CASE ] && ok "audit of refusals: case_db has all three WRONG_ROLE entries of customer 1" \
   || bad "audit of refusals: case_db has these WRONG_ROLE entries of customer 1: ${refused:-none}"
+
+# After the audit check above, which counts every refusal of customer 1.
+check_set_aside "the analyst can" "$analyst_token" 200
+check_set_aside "customer 1 cannot" "$customer_1_token" 403
+check_set_aside "nobody without a token can" "" 401
 
 call "$analyst_token" GET "/api/cases/$rejected_case"
 [ "$code" = 200 ] && [[ "$answer" == *"\"transferId\":\"$large\""* && "$answer" == *'"amount":"5000.00"'* \

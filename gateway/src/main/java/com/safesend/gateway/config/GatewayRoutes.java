@@ -26,6 +26,8 @@ class GatewayRoutes {
     static final String CASES = "/api/cases";
     static final String CASE = "/api/cases/{id}";
     static final String RESOLVE = "/api/cases/{id}/resolve";
+    static final String SET_ASIDE_EVENTS = "/api/set-aside-events";
+    static final String REPLAY = "/api/set-aside-events/{id}/replay";
     static final String COMPARISON = "/api/fraud/comparison";
 
     @Bean
@@ -42,7 +44,7 @@ class GatewayRoutes {
                 .build();
     }
 
-    /** The list has its own route, because only there a status is passed on. */
+    /** The list of cases has its own route, because only there a status is passed on. */
     @Bean
     RouterFunction<ServerResponse> toTheCaseService(@Value("${CASES_URL}") String casesUrl) {
         URI caseService = checked("CASES_URL", casesUrl);
@@ -55,6 +57,8 @@ class GatewayRoutes {
                 .and(route("case")
                         .route(RequestPredicates.GET(CASE).and(plainlySpelled()), http())
                         .route(RequestPredicates.POST(RESOLVE).and(plainlySpelled()), http())
+                        .route(RequestPredicates.GET(SET_ASIDE_EVENTS).and(plainlySpelled()), http())
+                        .route(RequestPredicates.POST(REPLAY).and(plainlySpelled()), http())
                         .before(ServiceRequest::forTheCaseService)
                         .before(uri(caseService))
                         .after(ServiceAnswer::watch)

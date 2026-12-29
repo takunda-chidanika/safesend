@@ -7,6 +7,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,10 +40,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * One wallet with real PostgreSQL and Kafka, shared by every test class. Each test opens its own accounts, so
- * nothing is cleaned up. The relay's timer is set to a day, so a test decides when events are sent.
+ * nothing is cleaned up. The timers are set to a day, so a test decides when events are sent.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "wallet.relay.delay=1d",
+        "wallet.resend.delay=1d",
         "spring.kafka.producer.properties[max.block.ms]=3000",
         "spring.kafka.producer.properties[request.timeout.ms]=2000",
         "spring.kafka.producer.properties[delivery.timeout.ms]=3000"})
@@ -151,12 +153,16 @@ public abstract class WalletTest {
         return KEYCLOAK.token(customer, "customer");
     }
 
-    /** Another wallet on the same database. */
+    /** Another wallet on the same database. The given properties replace the usual ones. */
     protected static ConfigurableApplicationContext startWallet(String... properties) {
-        return new SpringApplicationBuilder(WalletApplication.class).run(Stream.concat(Stream.of(
-                "--server.port=0", "--wallet.relay.delay=1d", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+        // By name, because Spring would join a property that is given twice into one value.
+        var arguments = new LinkedHashMap<String, String>();
+        Stream.concat(Stream.of("--server.port=0", "--wallet.relay.delay=1d", "--wallet.resend.delay=1d",
+                "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
-                "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties)).toArray(String[]::new));
+                "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties))
+                .forEach(property -> arguments.put(property.substring(0, property.indexOf('=')), property));
+        return new SpringApplicationBuilder(WalletApplication.class).run(arguments.values().toArray(String[]::new));
     }
 
     protected static URI uri(ConfigurableApplicationContext wallet, String path) {
