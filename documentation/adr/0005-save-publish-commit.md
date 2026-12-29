@@ -18,6 +18,6 @@
 
 **When Kafka does not answer:** the library's safe producer and its commit both retry without end, so each has a time limit here. Every 10 seconds the consumer also asks Kafka for its topics, because it would otherwise look idle during an outage. After a failure it reconnects, and `/health` answers `503` until it reads again.
 
-**Cost:** the wallet sometimes receives an event twice. A bad event holds back the later ones in its partition. The 7-day limit of ADR 0004 applies here too: somebody must act on the error log before Kafka deletes the event.
+**Cost:** the wallet sometimes receives an event twice. A bad event holds back the later ones in its partition. The 7-day limit of ADR 0004 applies here too, so somebody should act on the error log before Kafka deletes the event. If it is deleted, the wallet sends it again once the payment has waited too long (ADR 0015).
 
 **Rejected:** committing the offset first, which loses decisions. Publishing before saving, which could announce a decision that is then made again differently. Kafka transactions, which do not cover PostgreSQL.

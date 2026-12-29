@@ -98,15 +98,33 @@ The wallet reads `case.resolved` from Kafka in the same way, with the same locks
 
 Only the exception `WrongEvent` sets an event aside. An exception that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
 
-**A Java `Error` is different**, such as a `StackOverflowError` or no memory left. The event is not set aside, but Spring stops the listener thread instead of trying again. The log says `Stopping container due to an Error`, and `/actuator/health` does not show it. Restart the wallet after the cause is repaired.
+**A Java `Error` is different**, such as a `StackOverflowError` or no memory left. The event is not set aside, but Spring stops all six threads of that topic instead of trying again. The log says `Stopping container due to an Error`, `/actuator/health` answers `503`, and Docker shows the wallet as `unhealthy`. The wallet still accepts payments. Nothing restarts it by itself, so restart it after the cause is repaired. While only Kafka is down, health stays `200`, because the listeners still run and wait.
 
 - **Order:** the wallet writes `REFUSED` to the audit log, copies the event to `wallet.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
 - **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
-- **The payment does not change.** Its money stays reserved until the cause is repaired and the event is run again.
+- **The payment does not change.** Its money stays reserved until the cause is repaired and the event is run again, or until the wallet has asked fraud again, see below.
 - **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content. Nobody is told, so somebody has to look.
-- While an outage lasts, act within 7 days. Kafka then deletes the waiting events.
+- While an outage lasts, act within 7 days. Kafka then deletes the waiting events. The next section brings back fraud's decisions, but not those of analysts.
 - If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
+
+## Payments that wait too long
+
+If an event is lost for good, its payment would wait forever. So once a minute the wallet looks for such payments, and sends their original `transfer.requested` again, at most 100 at a time. Fraud then publishes the decision that it saved, and every service ignores what it has already done.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `wallet.resend.delay` | `1m` | How often the wallet looks |
+| `wallet.resend.pending-after` | `1h` | The first time for a `PENDING` payment, counted from the last sending |
+| `wallet.resend.in-review-after` | `24h` | The first time for an `IN_REVIEW` payment |
+| `wallet.resend.again-after` | `24h` | Every later time, for both |
+
+- An event that Kafka has not confirmed yet is never touched, and neither is a finished payment.
+- `outbox.resends` counts how often a payment was sent again. From the third time on, the log has a warning with the ID of a payment that is still `PENDING`: `still waits`. There is none for `IN_REVIEW`, because such a payment may only wait for a person. Then look for the cause, for example with `infra/kafka/dead-letters.sh`.
+- As environment variables, the names have no hyphens, such as `WALLET_RESEND_PENDINGAFTER=30s`.
+- The search and the relay each have their own thread, so neither holds up the other.
+
+The reasons and limits are in `documentation/adr/0015-ask-again-about-waiting-payments.md`.
 
 ## Audit log
 
@@ -118,6 +136,7 @@ Every payment request adds one row to `audit_log`: accepted, replayed or refused
 - Using or reading someone else's account or transfer is recorded as `NOT_OWNER`, and a missing role as `WRONG_ROLE`.
 - A decision and its row are saved together. One that is still being retried is only in the technical log, because nothing has been done yet.
 - An event that was set aside has the actor `wallet-service`, the action `READ_EVENT`, the outcome `REFUSED`, the reason and its position. `entity_id` is calculated from the position, because the event may have no readable ID.
+- A payment that is sent again has the actor `wallet-service`, the action `RESEND_TRANSFER`, the outcome `RESENT` and the correlation ID of its first request. It is saved together with the change in the outbox.
 - Not in it: malformed input and requests without a valid token, which go to the technical log, and reads that are allowed, find nothing or list what is your own, because the screen polls them.
 - Triggers refuse changes to `audit_log` and `ledger_entries`. They stop mistakes, not an attacker with the wallet's password: `wallet_user` owns the tables, so it could remove the triggers.
 

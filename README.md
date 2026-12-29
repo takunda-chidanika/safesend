@@ -241,7 +241,7 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 | PostgreSQL | No payments, no balances and no logins |
 | Kafka | Payments are accepted, but wait for their fraud check. Decisions of analysts are saved and wait too |
 | Wallet | No payments and no balances. A second one is planned |
-| Case service | Analysts cannot see or decide anything. Held payments get their case when it is back, if that is within 7 days |
+| Case service | Analysts cannot see or decide anything. Held payments get their case when it is back. After more than 7 days that can take up to a day longer, see `documentation/adr/0015-ask-again-about-waiting-payments.md` |
 
 ## More
 
