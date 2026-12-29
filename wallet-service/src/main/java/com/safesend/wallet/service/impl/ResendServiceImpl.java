@@ -4,6 +4,7 @@ import com.safesend.wallet.domain.AuditEntry;
 import com.safesend.wallet.domain.ResendWaits;
 import com.safesend.wallet.domain.ResentTransfer;
 import com.safesend.wallet.enums.AuditOutcome;
+import com.safesend.wallet.enums.TransferStatus;
 import com.safesend.wallet.repository.AuditLogRepository;
 import com.safesend.wallet.repository.WaitingTransferRepository;
 import com.safesend.wallet.service.ResendService;
@@ -45,10 +46,10 @@ class ResendServiceImpl implements ResendService {
     @Scheduled(initialDelayString = "${wallet.resend.delay}", fixedDelayString = "${wallet.resend.delay}")
     public void resendWaiting() {
         List<ResentTransfer> resent = transaction.execute(status -> markAndRecord());
-        // Only now is it committed.
-        resent.stream().filter(transfer -> transfer.resends() >= WARN_FROM).forEach(transfer ->
-                log.warn("Transfer {} still waits, although it was sent to fraud again several times",
-                        transfer.transferId()));
+        // Only now is it committed. A held payment may only wait for a person, so it gives no warning.
+        resent.stream().filter(transfer -> transfer.status() == TransferStatus.PENDING
+                && transfer.resends() >= WARN_FROM).forEach(transfer -> log.warn(
+                        "Transfer {} still waits, although it was sent to fraud again several times", transfer.transferId()));
     }
 
     private List<ResentTransfer> markAndRecord() {

@@ -2,6 +2,7 @@ package com.safesend.wallet.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.safesend.wallet.TestKeycloak;
 import com.safesend.wallet.domain.ResendWaits;
@@ -98,6 +99,25 @@ class ResendTest extends EventTest {
         });
     }
 
+    /** The locked one waits longest, so the job meets it first. */
+    @Test
+    void skipsAPaymentThatSomebodyElseHoldsInsteadOfWaiting() throws Exception {
+        UUID held = sentLongAgo("3 hours");
+        UUID free = sentLongAgo("2 hours");
+        try (Connection other = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            other.setAutoCommit(false);
+            other.createStatement().execute("SELECT 1 FROM transfers WHERE id = '" + held + "' FOR UPDATE");
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), resends::resendWaiting);
+
+            assertThat(resendsOf(held)).isZero();
+            assertThat(resendsOf(free)).isEqualTo(1);
+        }
+        resends.resendWaiting();
+        assertThat(resendsOf(held)).isEqualTo(1);
+    }
+
     @Test
     void withoutItsAuditEntryNothingIsSentAgain() {
         UUID transfer = sentLongAgo("2 hours");
@@ -136,14 +156,19 @@ class ResendTest extends EventTest {
         }
     }
 
-    @Test
-    void warnsFromTheThirdTimeOnWithNothingButTheId(CapturedOutput output) {
+    /** A held payment may only wait for a person. Its warnings would hide the payments that are really stuck. */
+    @ParameterizedTest
+    @CsvSource({"PENDING, 2", "IN_REVIEW, 0"})
+    void warnsOfAPendingPaymentFromTheThirdTimeOn(String status, int warnings, CapturedOutput output) {
         UUID transfer = pending(sender, recipient, AMOUNT);
+        db.sql("UPDATE transfers SET status = ? WHERE id = ?").params(status, transfer).update();
         for (int time = 1; time <= 4; time++) {
             markSent(transfer, "25 hours");
             resends.resendWaiting();
-            assertThat(linesWith(output, "Transfer " + transfer + " still waits")).isEqualTo(Math.max(0, time - 2));
+            assertThat(linesWith(output, "Transfer " + transfer + " still waits")).isEqualTo(Math.min(warnings, Math.max(0, time - 2)));
         }
+        assertThat(resendsOf(transfer)).isEqualTo(4);
+        assertThat(linesWith(output, transfer + " still waits")).isEqualTo(warnings);
         assertNothingLeaked(output);
     }
 

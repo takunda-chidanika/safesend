@@ -120,7 +120,7 @@ If an event is lost for good, its payment would wait forever. So once a minute t
 | `wallet.resend.again-after` | `24h` | Every later time, for both |
 
 - An event that Kafka has not confirmed yet is never touched, and neither is a finished payment.
-- `outbox.resends` counts how often a payment was sent again. From the third time on, the log has a warning with the payment's ID: `still waits`. Then look for the cause, for example with `infra/kafka/dead-letters.sh`.
+- `outbox.resends` counts how often a payment was sent again. From the third time on, the log has a warning with the ID of a payment that is still `PENDING`: `still waits`. There is none for `IN_REVIEW`, because such a payment may only wait for a person. Then look for the cause, for example with `infra/kafka/dead-letters.sh`.
 - As environment variables, the names have no hyphens, such as `WALLET_RESEND_PENDINGAFTER=30s`.
 - The search and the relay each have their own thread, so neither holds up the other.
 

@@ -15,12 +15,12 @@ public class WaitingTransferRepository {
 
     /**
      * An empty sent_at never matches, so an event that still waits for Kafka is left alone. SKIP LOCKED leaves out what
-     * another wallet is sending again or settling at this moment, so nobody waits for anybody. The time is PostgreSQL's,
-     * like the one in sent_at.
+     * another wallet is sending again or settling at this moment, so the job never waits for them. A settlement can wait
+     * for the job, until its short transaction ends. The time is PostgreSQL's, like the one in sent_at.
      */
     private static final String MARK_UNSENT = """
             WITH due AS (
-                SELECT event.id
+                SELECT event.id, transfer.status
                 FROM transfers transfer JOIN outbox event ON event.transfer_id = transfer.id
                 WHERE transfer.status IN ('PENDING', 'IN_REVIEW') AND event.topic = 'transfer.requested'
                   AND event.sent_at <= now() - make_interval(secs => CASE
@@ -32,7 +32,7 @@ public class WaitingTransferRepository {
             UPDATE outbox event SET sent_at = NULL, resends = event.resends + 1
             FROM due WHERE event.id = due.id
             RETURNING event.transfer_id, (event.payload::jsonb ->> 'correlationId')::uuid AS correlation_id,
-                event.resends""";
+                event.resends, due.status""";
 
     private final JdbcClient sql;
 
