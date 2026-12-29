@@ -105,7 +105,7 @@ Only the exception `WrongEvent` sets an event aside. An exception that nobody ex
 - **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
 - **The payment does not change.** Its money stays reserved until the cause is repaired and the event is run again, or until the wallet has asked fraud again, see below.
 - **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content. Nobody is told, so somebody has to look.
-- While an outage lasts, act within 7 days. Kafka then deletes the waiting events. The next section brings back fraud's decisions, but not those of analysts.
+- While an outage lasts, act within 7 days. Kafka then deletes the waiting events. The next section brings back fraud's decisions. It brings back those of analysts too, because the case service then sends them again. That can take about a day.
 - If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
 
 ## Payments that wait too long
