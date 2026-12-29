@@ -9,7 +9,7 @@
     {"id": "lb", "icon": "balancer", "kind": "infra", "at": [520, 470], "label": "Load Balancer", "note": "NGINX"},
     {"id": "login", "kind": "infra", "at": [520, 800], "label": "Login", "note": "Keycloak", "items": [{"icon": "shield"}, {"icon": "database"}]},
     {"id": "gateway", "kind": "service", "at": [755, 470], "label": "API Gateways", "note": "Spring Cloud", "items": [{"icon": "server", "count": 2}]},
-    {"id": "wallet", "kind": "service", "at": [1090, 310], "label": "Wallet Service", "note": "Java, Spring Boot", "linked": true, "items": [{"icon": "server", "count": 2}, {"icon": "database", "label": "Wallet data"}]},
+    {"id": "wallet", "kind": "service", "at": [1090, 310], "label": "Wallet Service", "note": "Java, Spring Boot", "linked": true, "items": [{"icon": "server"}, {"icon": "database", "label": "Wallet data"}]},
     {"id": "cases", "kind": "service", "at": [1090, 660], "label": "Case Service", "note": "Java, Spring Boot", "linked": true, "items": [{"icon": "server"}, {"icon": "database", "label": "Case data"}]},
     {"id": "kafka", "kind": "queue", "at": [1435, 485], "label": "Message Queue", "note": "Kafka", "queues": ["Payments\nto check", "Fraud\ndecisions", "Analyst\ndecisions"]},
     {"id": "fraud", "kind": "service", "at": [1795, 440], "label": "Fraud Service", "note": "Python, FastAPI", "linked": true, "items": [{"icon": "server"}, {"icon": "database", "label": "Fraud data"}]},
