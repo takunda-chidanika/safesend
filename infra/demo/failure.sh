@@ -153,9 +153,12 @@ restore() {
   done
   exit "$status"
 }
+# Ctrl+C also ends a program that reads the output, such as tee. Writing to it would then end this script, and leave
+# the services stopped.
+trap '' PIPE
 trap restore EXIT
-trap 'echo; echo "Broken off."; exit 130' INT
-trap 'echo; echo "Broken off."; exit 143' TERM
+trap 'echo; echo "Broken off."; echo "$state"; exit 130' INT
+trap 'echo; echo "Broken off."; echo "$state"; exit 143' TERM
 
 # Arguments: cents.
 money() { printf '%d.%02d' $(($1 / 100)) $(($1 % 100)); }
@@ -181,6 +184,8 @@ try_payment() {
   local body
   body="{\"senderAccountId\":\"$sender\",\"recipientAccountNumber\":\"$RECIPIENT_NUMBER\",\"amount\":\"$(money "$cents")\",\"currency\":\"USD\"}"
   fresh_token
+  # From here on, a payment may have been saved.
+  state="This run broke off, so the demo is not complete. To run it again: $FRESH"
   call "$token" POST /api/transfers "$body" "$key"
   if [ "$code" = 401 ]; then
     token=''
@@ -255,7 +260,6 @@ ready=$(query wallet "SELECT count(*) FILTER (WHERE id IN ($SENDERS) AND owner_i
 money_before=$(query wallet "SELECT sum(balance) FROM accounts")
 [[ "$money_before" =~ ^[0-9]+\.[0-9]{2}$ ]] || stop "data: could not add up the money"
 ok "data: $ACCOUNTS accounts of customer 1 and a recipient. All accounts together hold $money_before USD"
-state="This run broke off, so the demo is not complete. To run it again: $FRESH"
 
 echo
 echo "== Step 1 of 3: the fraud service goes down"

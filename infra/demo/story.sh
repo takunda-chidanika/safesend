@@ -33,11 +33,11 @@ available=$(docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U wallet_us
   "SELECT ((s.balance - s.reserved) * 100)::bigint FROM accounts s, accounts r WHERE s.id = '$SENDER' AND r.id = '$RECIPIENT'" \
   < /dev/null 2> /dev/null) || stop "stack: could not read the balances. Is the stack healthy? See: docker compose ps"
 [ -n "$available" ] || stop "customers: the demo customers are missing. Add them with the psql command under \"Start it\" in README.md"
-# The browser test expects one account for each customer, and rules.sh adds more.
+# The browser test expects one account for each customer, and rules.sh and failure.sh add more.
 accounts=$(docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U wallet_user -d wallet_db -qtA -c \
   "SELECT count(*) FROM accounts WHERE owner_id IN (SELECT owner_id FROM accounts WHERE id IN ('$SENDER', '$RECIPIENT'))" \
   < /dev/null 2> /dev/null) || stop "stack: could not read the accounts. Is the stack healthy? See: docker compose ps"
-[ "$accounts" = 2 ] || stop "customers: they have more than one account each, probably from infra/demo/rules.sh. The story needs a fresh database: README.md says under \"Check it\" how to get one."
+[ "$accounts" = 2 ] || stop "customers: they have more than one account each, probably from infra/demo/rules.sh or infra/demo/failure.sh. The story needs a fresh database: README.md says under \"Check it\" how to get one."
 [ "$available" -ge "$NEEDED_CENTS" ] || stop "money: customer 1 has too little. A run needs $NEEDED_CENTS cents and $available are available. README.md says under \"Check it\" what to do."
 
 cd infra/demo/browser || exit 1
