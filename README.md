@@ -15,7 +15,7 @@ A payments demo that checks every transfer for fraud before the money moves. The
 
 The Java versions differ on purpose, to show that each service can upgrade on its own. See `documentation/adr/0002-java-version-per-service.md`.
 
-**Not built yet:** a second wallet. The AI that can write the summary of a held payment is built but off, see [Switch the AI on](#switch-the-ai-on).
+The AI that can write the summary of a held payment is built but off, see [Switch the AI on](#switch-the-ai-on). What was not built is under [Left out on purpose](#left-out-on-purpose).
 
 ## Start it
 
@@ -205,6 +205,7 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 | `bash infra/demo/smoke.sh` | The whole route through the API, the audit logs and the service logs | 5100.00 |
 | `bash infra/demo/story.sh` | The story above in a real browser, also a lost answer, logging out, and both balances to the cent | Up to 6030.00 |
 | `bash infra/demo/rules.sh` | Where the old and the new fraud rules differ, see [above](#see-where-the-rules-differ) | Nothing from the first account |
+| `bash infra/demo/failure.sh` | That no payment is lost or paid twice when fraud, a gateway or the wallet stops. **It stops these containers and starts them again**, which takes about a minute | Nothing from the first account |
 | `bash infra/check_platform.sh` | The platform: databases, topics, login settings and networks | Nothing |
 
 `story.sh` needs `curl`, Node 24.24.0 and, once, its test library and browser:
@@ -213,7 +214,7 @@ The reasons are in `documentation/adr/0009-a-person-decides-held-payments.md`.
 (cd infra/demo/browser && npm ci && npx playwright install --no-shell chromium)
 ```
 
-**Customer 1 starts with 10000.00. That is enough for one run of `smoke.sh` or one of `story.sh`, but not for both.** With too little money, each says so and sends nothing. `rules.sh` uses accounts of its own, so `smoke.sh` still works after it, but `story.sh` does not: it expects one account for each customer, and says so. To run one again, start with a fresh database. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
+**Customer 1 starts with 10000.00. That is enough for one run of `smoke.sh` or one of `story.sh`, but not for both.** With too little money, each says so and sends nothing. `rules.sh` and `failure.sh` use accounts of their own, so `smoke.sh` still works after them, but `story.sh` does not: it expects one account for each customer, and says so. To run one again, start with a fresh database. **This deletes all demo data: payments, cases, audit logs, waiting events and logins. It cannot be undone.**
 
 ```bash
 docker compose down -v
@@ -223,7 +224,7 @@ docker compose exec -T postgres psql -U wallet_user -d wallet_db < infra/seed/wa
 
 To go on without deleting anything, log in as `customer2` and send money back to account `1000000001`. From 5000.00, an analyst must approve that too.
 
-If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and reject it, and the money is available again. In `infra/demo/browser/test-results/` it leaves screenshots, never of the login page. Amounts and account endings of the demo can be in them, but no password and no token. The next run deletes them. CI does not run `smoke.sh` or `story.sh` yet.
+If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and reject it, and the money is available again. In `infra/demo/browser/test-results/` it leaves screenshots, never of the login page. Amounts and account endings of the demo can be in them, but no password and no token. The next run deletes them. CI does not run `smoke.sh`, `story.sh`, `rules.sh` or `failure.sh`.
 
 ## Events that were set aside
 
@@ -241,11 +242,20 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 | Keycloak | Nobody can log in. Tokens already issued work until they expire, while the gateways and the services still have the keys |
 | PostgreSQL | No payments, no balances and no logins |
 | Kafka | Payments are accepted, but wait for their fraud check. Decisions of analysts are saved and wait too |
-| Wallet | No payments and no balances. A second one is planned |
+| Wallet | No payments and no balances. Payments that were already accepted go on when it is back |
+| Fraud service | Payments are accepted and wait with their money reserved until it is back |
 | Case service | Analysts cannot see or decide anything. Held payments get their case when it is back. After more than 7 days that can take up to a day longer, see `documentation/adr/0015-ask-again-about-waiting-payments.md` |
+
+## Left out on purpose
+
+- **A second wallet.** The brief allows leaving it out. Some diagrams still show the planned design with two.
+- **The real AI.** The summary of a held payment is built and tested with a stand-in. It was never tried with a real key.
+- **A smaller CI.** It tests every change, but also repeats all tests after each merge.
+- **Production safety.** HTTPS, Keycloak's production mode, scans of dependencies and secrets, and deleting technical logs after 14 days. Some other controls still say "Planned" in `policies/` although tests already prove them.
 
 ## More
 
+- What to show in two minutes: `documentation/demo-video.md`
 - Detailed diagrams: `documentation/c4/`
 - What it is: `SAFESEND_PROJECT_BRIEF.md`
 - Set it up: `SETUP.md`
