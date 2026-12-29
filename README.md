@@ -224,7 +224,7 @@ docker compose exec -T postgres psql -U wallet_user -d wallet_db < infra/seed/wa
 
 To go on without deleting anything, log in as `customer2` and send money back to account `1000000001`. From 5000.00, an analyst must approve that too.
 
-If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and reject it, and the money is available again. In `infra/demo/browser/test-results/` it leaves screenshots, never of the login page. Amounts and account endings of the demo can be in them, but no password and no token. The next run deletes them. CI does not run `smoke.sh` or `story.sh` yet.
+If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and reject it, and the money is available again. In `infra/demo/browser/test-results/` it leaves screenshots, never of the login page. Amounts and account endings of the demo can be in them, but no password and no token. The next run deletes them. CI does not run `smoke.sh`, `story.sh`, `rules.sh` or `failure.sh`.
 
 ## Events that were set aside
 

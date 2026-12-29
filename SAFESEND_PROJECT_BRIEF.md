@@ -167,7 +167,7 @@ Kafka spreads event work by itself: both wallets join one consumer group and sha
 - Never retry a `POST` automatically in NGINX or the gateway. The client retries with the same `Idempotency-Key`.
 - Add an `X-Served-By` response header with the instance name, for the demo only.
 
-NGINX, Keycloak, PostgreSQL and Kafka are still single points of failure here. Say so in the README.
+NGINX, Keycloak, PostgreSQL, Kafka, the wallet, the fraud service and the case service are single points of failure here. Say so in the README.
 
 ## 7. Events
 
