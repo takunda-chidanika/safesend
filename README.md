@@ -251,7 +251,7 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 - **A second wallet.** The brief allows leaving it out. Some diagrams still show the planned design with two.
 - **The real AI.** The summary of a held payment is built and tested with a stand-in. It was never tried with a real key.
 - **A smaller CI.** It tests every change, but also repeats all tests after each merge.
-- **Production safety.** HTTPS, Keycloak's production mode, scans of dependencies and secrets, and deleting technical logs after 14 days. Some other controls still say "Planned" in `policies/` although tests already prove them.
+- **Production safety.** HTTPS, Keycloak's production mode, scans of dependencies and secrets, and deleting technical logs after 14 days.
 
 ## More
 

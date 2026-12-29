@@ -300,7 +300,7 @@ A box is ticked only if a test or a script proves it, or if it says how it was c
 - [x] Angular login and the three screens
 - [x] AI summary with its fallback (tested with a stand-in, never with the real AI)
 - [x] Seed data and both failure demos
-- [ ] Demo banner, legal links and the status of each policy control (missing: several controls in `policies/` still say "Planned" although a test proves them)
+- [x] Demo banner, legal links and the status of each policy control
 - [ ] README, C4 diagrams, ADRs and a two-minute recording (missing: the recording, see `documentation/demo-video.md`)
 
 **If time runs short, cut in this order:** AI summary, comparison screen (keep the endpoint), second wallet (keep the two gateways). Never cut login, idempotency, shadow mode or the fraud failure demo.
