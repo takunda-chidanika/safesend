@@ -34,7 +34,7 @@ Files with a hash in their name are kept for a year, because a changed file gets
 | The connection breaks after sending, or no answer in 15 seconds | Other gateway | `502` or `504`, and never sent again |
 | The gateway answers `502`, `503` or `504` | Goes to the caller | Goes to the caller |
 
-After a `502` or `504` for a payment, the result is unknown. Send it again **with the same `Idempotency-Key`**. After one for an analyst's decision the result is unknown too, and the same decision with the same note can safely be sent again.
+After a `502` or `504` for a payment, the result is unknown. Send it again **with the same `Idempotency-Key`**. After one for an analyst's decision the result is unknown too, and the same decision with the same note can safely be sent again. The same holds for sending a set-aside event again: a second click does nothing more. In the log, the ID in its address is written as `(id)`.
 
 A gateway that failed is left out for 5 seconds. One that comes back with another address is found through Docker's DNS.
 
