@@ -402,13 +402,4 @@ class DeadLettersTest extends EventTest {
         return new ListenerExecutionFailedException("failed",
                 new WrongEvent(WrongEventReason.UNREADABLE_EVENT, "The event is not valid JSON"));
     }
-
-    private static void sleep(Duration time) {
-        try {
-            Thread.sleep(time.toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
-    }
 }

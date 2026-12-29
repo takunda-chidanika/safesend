@@ -164,6 +164,15 @@ abstract class EventTest extends CaseTest {
         return await().atMost(Duration.ofSeconds(40)).pollInterval(Duration.ofMillis(100));
     }
 
+    protected static void sleep(Duration time) {
+        try {
+            Thread.sleep(time.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Fraud's decision about a payment of this test's sender. */
     protected String scored(UUID transferId, String decision) {
         return """
