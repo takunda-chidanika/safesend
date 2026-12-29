@@ -27,22 +27,24 @@ No transaction covers PostgreSQL and Kafka. In this order a stop at any point re
 
 **30 days**, decided by the owner on 27 December 2026. The events hold IDs and amounts, no names. That gives time to repair the cause, more than the 7 days of the other topics.
 
-**Replaying:** `infra/kafka/dead-letters.sh` sends the event to its original topic with the same key and value, and without the added headers. The same key leads to the same partition. An event without a key can land on any. Its Kafka timestamp is the time of the replay, so Kafka keeps it for another 7 days. Every service that reads the topic gets it, not only the one that refused it.
+**Who sees them, and who replays:** the case service reads all three topics in a consumer group of its own and saves each event as exact bytes for 29 days. Analysts see which service, why and when, never the content, and can have an event sent again. It is this service because it already has the analysts, their login and an audit log. A topic is not a database, so no service reads another's. The click and its audit entry are saved in one transaction, and a job sends the event afterwards. So a click is not lost while Kafka is down, and nothing is sent that is not recorded.
+
+**Replaying:** the case service, or in an emergency `infra/kafka/dead-letters.sh`, sends the event to its original topic with the same key and value, and without the added headers. The same key leads to the same partition. An event without a key can land on any. Its Kafka timestamp is the time of the replay, so Kafka keeps it for another 7 days. Every service that reads the topic gets it, not only the one that refused it.
 
 **Why repeats are harmless:** the `eventId` is still the same. The wallet and the case service ignore one they have handled, and fraud publishes its saved decision again. If the cause was not repaired, the event is set aside again, at a new position and with a new audit entry.
 
-**The list cannot show what was already replayed.** Kafka cannot change or delete a single record, and a note kept elsewhere could be wrong. So a replayed event stays in the list until its 30 days are over. The list marks an event with the same content as an earlier one: a second copy, or one that came back. `--all` sends each of them once, so trying again does not double them.
+**The list of the script cannot show what was already replayed.** The case service can, but knows nothing of a replay with the script. Kafka cannot change or delete a single record, and a note kept elsewhere could be wrong. So a replayed event stays in the list until its 30 days are over. The list marks an event with the same content as an earlier one: a second copy, or one that came back. `--all` sends each of them once, so trying again does not double them.
 
 **Bytes and not text:** Kafka's console tools turn text into bytes and change what is not valid UTF-8. The command therefore borrows the fraud service's image, whose Kafka library works on bytes. It believes no header blindly: the original topic must be one that this service reads, and what does not have exactly the agreed headers is neither printed nor sent. If one position holds different contents, at least one of them is false, so none is sent. `infra/check_platform.sh` tests the command, also in CI.
 
 **The limits:**
 
-- **Nobody is told** when an event is set aside. Only the audit log and the list show it. An alarm comes later.
+- **Nobody is alarmed** when an event is set aside. Analysts see how many are open, but only while they are logged in. If the case service is down, only the audit logs and the script show them.
 - **The payment stays as it is**, with its money reserved, until the event is replayed. After 30 days only the audit entry is left, and the money stays reserved.
 - **A faulty new version** could set many good events aside within minutes. `replay` with `--all` brings them back after the repair.
 - **Fraud's history has a gap:** later payments of the same sender are scored without the one that was set aside.
 - **Order is lost for a replayed event.** It arrives after newer ones of the same sender.
 - **A position is unique only while Kafka keeps its offsets.** If Kafka's volume is lost but the databases are kept, offsets start again at 0. A new bad event at an old position is then set aside without an audit entry of its own, because that position already has one. So reset both together, as `docker compose down -v` does.
-- **A replay is not in any audit log.** The command belongs to no service, so nothing records who ran it. Rule 17 in `CLAUDE.md` asks for an entry for every business action. The owner accepted this exception for the demo on 27 December 2026. Closing it needs a replay that belongs to a service, with a logged-in person.
+- **A replay with the script is not in any audit log.** The usual way is now the case service, which records the analyst. The script stays for emergencies, when that service is down. It belongs to no service, so nothing records who ran it. The owner accepted this exception to rule 17 in `CLAUDE.md` for the demo on 27 December 2026.
 
 **Rejected:** skipping a bad event after a log line, which nobody may read. One topic for all services, where a replay could not tell who refused what. Setting events aside after a number of failures of any kind, because every outage would look like bad events.
