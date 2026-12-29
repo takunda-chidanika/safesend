@@ -11,14 +11,14 @@ import {
 } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
-import { catchError, map, of, throwError } from 'rxjs';
+import { catchError, map, Observable, of, switchMap, throwError } from 'rxjs';
 import { readableProblem } from '../../core/problem';
 import { LoginEnded, LoginNotRenewed } from '../../core/session';
 import { Loading } from '../../shared/loading';
 import { ProblemBox } from '../../shared/problem-box';
 import { TIME } from '../../shared/words';
 import { OpenProblems } from './open-problems';
-import { ProblemsApi, SetAsideEvent } from './problems-api';
+import { ProblemsApi, SetAsideEvent, SetAsideEvents } from './problems-api';
 import { eventText, statusText } from './words';
 
 /** What the analyst does or did with one line. */
@@ -47,32 +47,10 @@ export class Problems {
   private readonly page = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly lines = signal<ReadonlyMap<string, Line>>(new Map());
-  /** How many results of sending have arrived. A list that was asked for before the last one is old. */
-  private results = 0;
   private shown?: Loaded;
 
   protected readonly time = TIME;
-  protected readonly list = rxResource({
-    stream: () => {
-      const asked = this.results;
-      const old = () => asked !== this.results;
-      return this.api.list().pipe(
-        map(({ events, openCount, hasMore }): Loaded => {
-          // It could show a sent event as open again, so what is on the page stays.
-          if (old() && this.shown) return this.shown;
-          this.openProblems.set(openCount);
-          // The new list is newer than the results. Only what is still under way stays.
-          this.lines.update(
-            (lines) => new Map([...lines].filter(([, line]) => line.step === 'sending')),
-          );
-          return (this.shown = { events, hasMore, loadedAt: new Date() });
-        }),
-        catchError((error: unknown) =>
-          old() && this.shown ? of(this.shown) : throwError(() => error),
-        ),
-      );
-    },
-  });
+  protected readonly list = rxResource({ stream: () => this.load() });
   /** The list is not loaded again meanwhile. */
   protected readonly sending = computed(() =>
     [...this.lines().values()].some((line) => line.step === 'sending'),
@@ -100,6 +78,28 @@ export class Problems {
     });
   });
 
+  private load(): Observable<Loaded> {
+    const asked = this.openProblems.results;
+    // An old list could show a sent event as open again. So what is on the page stays, or it is asked for again.
+    const old = () => asked !== this.openProblems.results;
+    const instead = () => (this.shown ? of(this.shown) : this.load());
+    return this.api.list().pipe(
+      map((answer) => () => of(this.take(answer))),
+      // A failure must not hide the line that is being sent.
+      catchError((error: unknown) =>
+        of(() => (this.sending() && this.shown ? of(this.shown) : throwError(() => error))),
+      ),
+      switchMap((next) => (old() ? instead() : next())),
+    );
+  }
+
+  private take({ events, openCount, hasMore }: SetAsideEvents): Loaded {
+    this.openProblems.set(openCount);
+    // The new list is newer than the results. Only what is still under way stays.
+    this.lines.update((lines) => new Map([...lines].filter(([, line]) => line.step === 'sending')));
+    return (this.shown = { events, hasMore, loadedAt: new Date() });
+  }
+
   protected ask(id: string): void {
     this.put(id, { step: 'asking' });
     this.focus(id, '.cancel');
@@ -123,7 +123,7 @@ export class Problems {
   }
 
   private finish(id: string, line: Line): void {
-    this.results++;
+    this.openProblems.results++;
     this.put(id, line);
     this.openProblems.refresh();
   }

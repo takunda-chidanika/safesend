@@ -285,4 +285,52 @@ describe('Problems', () => {
     cases.flush({ cases: [], hasMore: false });
     expect(count()).toBe(0);
   });
+
+  it('keeps the list when an older load fails while the event is still being sent', async () => {
+    await answer([row(A)]);
+    await click('Refresh');
+    const old = await listCall();
+    const call = await send();
+    old.flush(null, { status: 503, statusText: 'No' });
+    harness.detectChanges();
+
+    expect(page().querySelector('[role=alert]')).toBeNull();
+    expect(result()).toBe('Sending...');
+    call.flush(row(A, { status: 'SENDING' }));
+    await answer([row(A)]);
+    expect(result()).toContain('SafeSend is sending it now');
+  });
+
+  const goTo = async (url: string) => {
+    void TestBed.inject(Router).navigateByUrl(url);
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(url));
+    harness.detectChanges();
+  };
+
+  it.each(['arrives', 'fails'])(
+    'asks again when the list of a page that was left and opened again %s late',
+    async (outcome) => {
+      await answer([row(A)]);
+      const call = await send();
+      await goTo('/cases');
+      (await vi.waitFor(() => server.expectOne('/api/cases?status=OPEN'))).flush({
+        cases: [],
+        hasMore: false,
+      });
+      await goTo('/problems');
+      const old = await listCall();
+
+      call.flush(row(A, { status: 'SENDING' }));
+      const number = await listCall();
+      number.flush({ events: [], openCount: 0, hasMore: false });
+      if (outcome === 'fails') old.flush(null, { status: 503, statusText: 'No' });
+      else old.flush({ events: [row(A)], openCount: 1, hasMore: false });
+      await answer([row(A, { status: 'SENDING' })], false, 0);
+
+      expect(lines()[0].textContent).toContain('Being sent');
+      expect(button('Send again')).toBeUndefined();
+      expect(page().querySelector('[role=alert]')).toBeNull();
+      expect(count()).toBe(0);
+    },
+  );
 });

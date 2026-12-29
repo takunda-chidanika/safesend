@@ -30,6 +30,11 @@ export class OpenProblems {
   private call?: Subscription;
 
   readonly count = this.latest.asReadonly();
+  /**
+   * How many results of sending have arrived. Kept here, because a result can arrive after its page was left.
+   * A list that was asked for before the last one is old.
+   */
+  results = 0;
 
   /** From now on: asks at once and then once a minute, for as long as an analyst is logged in. */
   watch(): void {
