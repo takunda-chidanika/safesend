@@ -70,6 +70,8 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.ACCOUNTS, GatewayRoutes.ACCOUNT).authenticated()
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.CASES, GatewayRoutes.CASE).authenticated()
                         .requestMatchers(HttpMethod.POST, GatewayRoutes.RESOLVE).authenticated()
+                        .requestMatchers(HttpMethod.GET, GatewayRoutes.SET_ASIDE_EVENTS).authenticated()
+                        .requestMatchers(HttpMethod.POST, GatewayRoutes.REPLAY).authenticated()
                         .requestMatchers(HttpMethod.GET, GatewayRoutes.COMPARISON).authenticated()
                         .anyRequest().denyAll())
                 .addFilter(tokenFilter(decoder, notLoggedIn))

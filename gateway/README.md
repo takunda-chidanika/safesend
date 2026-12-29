@@ -1,6 +1,6 @@
 # Gateway
 
-The front door to the wallet, the case service and the fraud service. It checks the token, passes five calls on to the wallet, three to the case service and one to the fraud service, and closes everything else. Two of them run behind the load balancer. It has no database and no business rules.
+The front door to the wallet, the case service and the fraud service. It checks the token, passes five calls on to the wallet, five to the case service and one to the fraud service, and closes everything else. Two of them run behind the load balancer. It has no database and no business rules.
 
 > **Publish no port for this service.** There is no HTTPS, and health is open to anyone who can reach it. Only the load balancer has a port.
 
@@ -16,6 +16,8 @@ The front door to the wallet, the case service and the fraud service. It checks 
 | `GET /api/cases?status=OPEN` | needed | case service |
 | `GET /api/cases/{id}` | needed | case service |
 | `POST /api/cases/{id}/resolve` | needed | case service |
+| `GET /api/set-aside-events` | needed | case service |
+| `POST /api/set-aside-events/{id}/replay` | needed | case service |
 | `GET /api/fraud/comparison` | needed | fraud service |
 | `GET /actuator/health` | not needed | nowhere, the gateway answers |
 
@@ -27,7 +29,9 @@ The front door to the wallet, the case service and the fraud service. It checks 
 
 If a connection breaks after a `POST` was sent, nobody knows whether the wallet has booked it. Sending it again could be a second payment. So the gateway never sends a `POST` again, and tells the customer to try again with the same `Idempotency-Key`. The wallet then answers with the first payment.
 
-The same holds for an analyst's decision. It needs no key: the case service recognises the same decision with the same note, and counts it once. The error texts for cases say so, and do not mention payments. Those for the comparison only say to try again, because reading it changes nothing.
+The same holds for an analyst's decision. It needs no key: the case service recognises the same decision with the same note, and counts it once. The error texts for cases say so, and do not mention payments. Those for the comparison and the list of set-aside events only say to try again, because reading changes nothing.
+
+An analyst can also ask to send a set-aside event again. The gateway does not repeat that `POST` either. The error text says that a second click is safe and does nothing more, because the case service counts only the first.
 
 | What happened | Answer | Has the service seen it? |
 |---|---|---|

@@ -188,7 +188,7 @@ class LoginTest extends GatewayTest {
             assertThat(answer.body()).isEqualTo("{\"detail\":\"from the wallet\"}");
         }
         assertThat(WALLET.received()).hasSize(5);
-        assertThat(CASE_SERVICE.received()).hasSize(3);
+        assertThat(CASE_SERVICE.received()).hasSize(5);
         assertThat(FRAUD.received()).hasSize(1);
         for (FakeWallet service : List.of(WALLET, CASE_SERVICE, FRAUD)) {
             assertThat(service.received())
@@ -221,6 +221,6 @@ class LoginTest extends GatewayTest {
                 request("GET " + TRANSFERS, header), request("GET " + ACCOUNTS, header),
                 request("GET " + CASES + "?status=OPEN", header), request("GET " + CASE, header),
                 post(CASE + "/resolve", DECISION, header, "Content-Type: application/json"),
-                request("GET " + COMPARISON, header));
+                request("GET " + SET_ASIDE, header), post(REPLAY, "", header), request("GET " + COMPARISON, header));
     }
 }
