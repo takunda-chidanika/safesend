@@ -108,6 +108,8 @@ This is a choreographed saga. Releasing the reservation is the compensating acti
 | GET | `/api/cases?status=OPEN` | analyst |
 | GET | `/api/cases/{id}` | analyst |
 | POST | `/api/cases/{id}/resolve` | analyst |
+| GET | `/api/set-aside-events` | analyst |
+| POST | `/api/set-aside-events/{id}/replay` | analyst |
 | GET | `/api/fraud/comparison` | analyst |
 
 Each service publishes an OpenAPI document. Errors use the standard problem details format (RFC 9457).

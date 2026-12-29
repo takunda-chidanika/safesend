@@ -87,7 +87,7 @@ Without any one of them the gateway does not start. It does start without Keyclo
 
 ## Build and test
 
-Needs Java 21. Any other Java version is refused. The tests need no Docker. They take about four minutes, because some wait for real time limits.
+Needs Java 21. Any other Java version is refused. The tests need no Docker. They take more than five minutes, because some wait for real time limits.
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw -B verify
