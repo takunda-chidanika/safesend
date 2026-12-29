@@ -11,6 +11,7 @@ import { FakeKeycloak } from '../testing/fake-keycloak';
 import { CasesApi } from './features/cases/cases-api';
 import { ComparisonApi, ComparisonResult } from './features/comparison/comparison-api';
 import { LegalFiles } from './features/legal/legal-files';
+import { ProblemsApi } from './features/problems/problems-api';
 
 const NO_PAYMENTS: ComparisonResult = {
   mode: 'SHADOW',
@@ -22,12 +23,22 @@ const NO_PAYMENTS: ComparisonResult = {
   disagreements: [],
   hasMore: false,
 };
+const EVENT = {
+  id: '44444444-3333-4333-8333-333333333333',
+  service: 'WALLET',
+  position: 'transfer.scored/3/17',
+  reason: 'UNREADABLE_EVENT',
+  setAsideAt: '2026-12-27T08:00:00Z',
+  status: 'OPEN',
+};
 const CASE = '/cases/33333333-3333-4333-8333-333333333333';
 
 describe('App', () => {
   let keycloak: FakeKeycloak;
   let fixture: ComponentFixture<App>;
   let page: HTMLElement;
+  let openCount = 0;
+  const problems = vi.fn(() => of({ events: [EVENT], openCount, hasMore: false }));
 
   /** Opens an address the way a new page load does. */
   async function open(address: string, roles?: string[]) {
@@ -41,6 +52,7 @@ describe('App', () => {
           useValue: { open: () => of({ cases: [], hasMore: false }), read: () => NEVER },
         },
         { provide: ComparisonApi, useValue: { read: () => of(NO_PAYMENTS) } },
+        { provide: ProblemsApi, useValue: { list: problems } },
         { provide: LegalFiles, useValue: { read: () => of([]) } },
         { provide: KEYCLOAK, useFactory: () => keycloak.asKeycloak() },
       ],
@@ -64,18 +76,25 @@ describe('App', () => {
   const button = (name: string) =>
     [...page.querySelectorAll('button')].find((item) => item.textContent?.trim() === name);
 
+  beforeEach(() => {
+    openCount = 0;
+    problems.mockClear();
+  });
+
   afterEach(() => page.remove());
 
   it.each<[string, string[] | undefined, string, string]>([
     ['/', undefined, 'Welcome to SafeSend', 'Start'],
     ['/terms', undefined, 'Terms of use', 'Start'],
     ['/', ['customer'], 'Payments', 'Payments'],
-    ['/', ['analyst'], 'Cases', 'Cases, Comparison'],
+    ['/', ['analyst'], 'Cases', 'Cases, Comparison, Problems'],
     ['/payments', ['customer'], 'Payments', 'Payments'],
-    ['/payments', ['analyst'], 'Cases', 'Cases, Comparison'],
+    ['/payments', ['analyst'], 'Cases', 'Cases, Comparison, Problems'],
     ['/cases', ['customer'], 'Payments', 'Payments'],
+    ['/problems', ['analyst'], 'Problems', 'Cases, Comparison, Problems'],
+    ['/problems', ['customer'], 'Payments', 'Payments'],
     [CASE, ['customer'], 'Payments', 'Payments'],
-    ['/comparison', ['analyst'], 'Comparison', 'Cases, Comparison'],
+    ['/comparison', ['analyst'], 'Comparison', 'Cases, Comparison, Problems'],
     ['/comparison', ['customer'], 'Payments', 'Payments'],
     ['/unknown', ['customer'], 'Payments', 'Payments'],
   ])('opens %s for the roles %j as "%s"', async (address, roles, expectedHeading, expectedMenu) => {
@@ -89,7 +108,7 @@ describe('App', () => {
     expect(keycloak.login).not.toHaveBeenCalled();
   });
 
-  it.each(['/payments', '/cases', CASE, '/comparison'])('leads from %s to the login', async (address) => {
+  it.each(['/payments', '/cases', CASE, '/comparison', '/problems'])('leads from %s to the login', async (address) => {
     await open(address);
 
     expect(keycloak.login).toHaveBeenCalledOnce();
@@ -100,7 +119,7 @@ describe('App', () => {
   it.each([[[]], [['customer', 'analyst']]])('shows no screen for the roles %j', async (roles) => {
     await open('/', roles);
 
-    for (const address of ['/', '/payments', '/cases', '/comparison']) {
+    for (const address of ['/', '/payments', '/cases', '/comparison', '/problems']) {
       await goTo(address);
       expect(heading()).toBe('No access');
       expect(menu()).toBe('Start');
@@ -196,5 +215,29 @@ describe('App', () => {
       expect(control.getAttribute('aria-label') ?? control.textContent?.trim()).toBeTruthy();
     }
     expect(page.querySelector('nav a')?.getAttribute('aria-current')).toBe('page');
+  });
+
+  const entry = () => page.querySelector('nav a[href="/problems"]');
+
+  it('shows how many problems are open in the menu, with a name that says so', async () => {
+    openCount = 3;
+    await open('/', ['analyst']);
+
+    expect(entry()?.getAttribute('aria-label')).toBe('Problems, 3 open');
+    expect(entry()?.querySelector('.count')?.textContent).toBe('3');
+  });
+
+  it('shows no number when no problem is open', async () => {
+    await open('/', ['analyst']);
+
+    expect(entry()?.getAttribute('aria-label')).toBeNull();
+    expect(entry()?.querySelector('.count')).toBeNull();
+  });
+
+  it.each([[['customer']], [undefined]])('asks for no problems for the roles %j', async (roles) => {
+    await open('/', roles);
+    await goTo('/problems');
+
+    expect(problems).not.toHaveBeenCalled();
   });
 });

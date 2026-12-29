@@ -68,6 +68,15 @@ nav {
   }
 }
 
+.count {
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--safesend-white);
+  color: var(--safesend-dark-navy);
+  font-weight: 700;
+}
+
 mat-sidenav-content {
   display: flex;
   flex-direction: column;

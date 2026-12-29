@@ -164,6 +164,8 @@ done <<PATHS
 /cases/33333333-3333-4333-8333-333333333333/resolve
 /comparison/
 /comparison/x
+/problems/
+/problems/x
 /terms/../index.html
 /%70ayments
 /login
@@ -281,7 +283,7 @@ header() { grep -i "^$1: " <<< "$2" | cut -d ' ' -f 2-; }
 rules="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-CODE'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 seen=''
 # Each request asks for a compressed part of the page.
-for page in / / /payments /cases "${CASE#/api}" /comparison /terms /privacy; do
+for page in / / /payments /cases "${CASE#/api}" /comparison /problems /terms /privacy; do
   answer=$(request -i -H 'Accept-Encoding: gzip, br' -H 'Range: bytes=0-20' \
     "http://localhost:8080$page?code=SECRET-QUERY" | tr -d '\r')
   policy=$(header content-security-policy "$answer")
@@ -294,7 +296,7 @@ for page in / / /payments /cases "${CASE#/api}" /comparison /terms /privacy; do
   same "page $page: the page holds the code of its header, twice, and no placeholder" \
     "$(tail -n 1 <<< "$answer")" "<!doctype html><app-root ngCspNonce=\"$code\"></app-root><style nonce=\"$code\"></style>"
 done
-same "8 loads get 8 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 8
+same "9 loads get 9 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 9
 # These are the values that NGINX itself would compare for this file. One at a time, because it answers 304 to both
 # together only if both fit, and each needs its own line in nginx.conf. After a 304 the page would keep an old code.
 read -r seconds size < <(stat -c '%Y %s' "$TEST_WEB/index.html")
@@ -421,7 +423,7 @@ for _ in $(seq 20); do
   sleep 0.5
 done
 for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" \
-  "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /comparison 200" "GET /terms 200" \
+  "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /comparison 200" "GET /problems 200" "GET /terms 200" \
   "GET /privacy 200" "GET /(file) 200" "GET /media/(file) 200" "GET /legal/(file) 200" "GET /(file) 404" \
   "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" \
   "GET /api/fraud/comparison 200" 'GET (other) 200' "POST $LOGIN/token 200"; do

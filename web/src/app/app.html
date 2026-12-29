@@ -43,6 +43,19 @@
           <a routerLink="/comparison" routerLinkActive="active" ariaCurrentWhenActive="page">
             <mat-icon svgIcon="comparison" />Comparison
           </a>
+          <a
+            routerLink="/problems"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            [attr.aria-label]="
+              openProblems.count() ? 'Problems, ' + openProblems.count() + ' open' : null
+            "
+          >
+            <mat-icon svgIcon="problems" />Problems
+            @if (openProblems.count(); as count) {
+              <span class="count">{{ count }}</span>
+            }
+          </a>
         }
         @default {
           <a

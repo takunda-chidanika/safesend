@@ -1,0 +1,76 @@
+<h1>Problems</h1>
+<p>
+  A service sets an event aside when it cannot use it, and a payment can then hang. Repair the cause
+  first, then send the event again.
+  <strong>Sending again is recorded in the audit log, with your user ID.</strong>
+</p>
+
+<div class="bar">
+  <button matButton type="button" (click)="list.reload()">
+    {{ problem() ? 'Try again' : 'Refresh' }}
+  </button>
+  <p role="status">
+    @if (list.hasValue() && !list.isLoading()) {
+      List loaded on {{ list.value().loadedAt | date: time }}. It does not update by itself.
+    }
+  </p>
+</div>
+
+@if (list.isLoading()) {
+  <app-loading label="Loading the problems..." />
+}
+@if (problem(); as message) {
+  <app-problem-box [message]="message" />
+} @else if (list.hasValue()) {
+  @if (list.value().hasMore) {
+    <p class="more">
+      <strong>There are more events than shown here.</strong>
+      These are the first {{ rows().length }}, the open ones first.
+    </p>
+  }
+  @if (rows().length) {
+    <ul class="events" aria-label="Set-aside events">
+      @for (row of rows(); track row.id) {
+        <li [attr.data-id]="row.id">
+          <h2 [id]="'event-' + row.id">{{ row.sentence }}</h2>
+          <p><strong>{{ row.state }}</strong>, set aside on {{ row.setAsideAt | date: time }}</p>
+          <p class="since">Position {{ row.position }}</p>
+
+          @if (row.asking) {
+            <div
+              role="group"
+              [attr.aria-labelledby]="'question-' + row.id"
+              (keydown.escape)="cancel(row.id)"
+            >
+              <p [id]="'question-' + row.id">
+                Was the cause repaired? If not, the event comes back as a new line.
+              </p>
+              <div class="buttons">
+                <button matButton type="button" class="cancel" (click)="cancel(row.id)">Cancel</button>
+                <button matButton="filled" type="button" (click)="send(row.id)">
+                  Yes, send again
+                </button>
+              </div>
+            </div>
+          } @else if (row.canSend) {
+            <button
+              matButton
+              type="button"
+              class="again"
+              [attr.aria-describedby]="'event-' + row.id"
+              (click)="ask(row.id)"
+            >
+              Send again
+            </button>
+          }
+          <!-- Always there, or screen readers would miss what appears in it. -->
+          <p class="result" role="status" tabindex="-1" [class.error-banner]="row.failed">
+            {{ row.result }}
+          </p>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="empty">Nothing was set aside. All is well here.</p>
+  }
+}
