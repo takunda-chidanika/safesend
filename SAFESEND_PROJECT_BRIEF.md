@@ -268,13 +268,13 @@ Every screen shows a "Demo, no real money" banner and footer links to the terms 
 
 ## 13. Weekend plan
 
-A box is ticked only if a test or a script proves it. The others say what is missing.
+A box is ticked only if a test or a script proves it, or if it says how it was checked. The others say what is missing.
 
 ### Saturday evening - one logged-in payment, end to end
 
 - [ ] Private repo with the agents and merge gate, following `SETUP.md` (missing: the four checks of its section 4 were not all done on GitHub)
 - [x] Docker Compose, Kafka, four databases
-- [x] Wallet created on Java 25 and gateway on Java 21, each with its version check (cases on Java 17 follows on Sunday)
+- [x] Wallet created on Java 25 and gateway on Java 21, each with its version check (cases on Java 17 follows on Sunday). The check was tried by hand
 - [x] Keycloak with the imported realm, clients, roles and demo users
 - [x] NGINX in front of two gateways, with token checks in the gateway and wallet
 - [x] Event schemas
@@ -352,9 +352,9 @@ Use a separate sender for each scenario, with enough balance to cover every tran
 - [ ] Stopping the wallet that runs the relay does not stop events (left out with the second wallet: events wait until it is back)
 - [x] In SHADOW mode the new rules never change an outcome
 - [x] Every published event matches its JSON schema
-- [x] Each Java service builds, tests and runs on its declared Java version, and the build fails on any other
+- [ ] Each Java service builds, tests and runs on its declared Java version, and the build fails on any other (CI builds and tests each on its version. That the build refuses another one was only tried by hand, and no check reads the version in the running containers)
 
-CI fails if the test of a ticked box fails, except the failed build on a wrong Java version, which was tried by hand. Use Testcontainers for the wallet tests, against real PostgreSQL and Kafka.
+CI fails if the test of a ticked box fails. Use Testcontainers for the wallet tests, against real PostgreSQL and Kafka.
 
 ## 16. Repo layout
 

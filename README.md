@@ -243,6 +243,7 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 | PostgreSQL | No payments, no balances and no logins |
 | Kafka | Payments are accepted, but wait for their fraud check. Decisions of analysts are saved and wait too |
 | Wallet | No payments and no balances. Payments that were already accepted go on when it is back |
+| Fraud service | Payments are accepted and wait with their money reserved until it is back |
 | Case service | Analysts cannot see or decide anything. Held payments get their case when it is back. After more than 7 days that can take up to a day longer, see `documentation/adr/0015-ask-again-about-waiting-payments.md` |
 
 ## Left out on purpose
@@ -250,7 +251,7 @@ There are two gateways, so one can stop without stopping SafeSend. These run onl
 - **A second wallet.** The brief allows leaving it out. Some diagrams still show the planned design with two.
 - **The real AI.** The summary of a held payment is built and tested with a stand-in. It was never tried with a real key.
 - **A smaller CI.** It tests every change, but also repeats all tests after each merge.
-- **Production safety.** HTTPS, a scan of dependencies and secrets, and the other controls that `policies/` marks as planned.
+- **Production safety.** HTTPS, Keycloak's production mode, scans of dependencies and secrets, and deleting technical logs after 14 days. Some other controls still say "Planned" in `policies/` although tests already prove them.
 
 ## More
 
