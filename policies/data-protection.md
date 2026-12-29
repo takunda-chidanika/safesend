@@ -22,17 +22,18 @@
 
 | Data | Limit | Status |
 |---|---|---|
-| Demo database | Removed on reset | Planned |
-| AI inputs and outputs | 30 days | Planned |
+| Demo database | Removed on reset | Command in `README.md`, no automatic test |
+| Analysts' notes | Until the demo is reset, together with their case | Command in `README.md`, no automatic test |
+| AI inputs and outputs | 30 days | Done: `test_ai_summary.py` and `test_summary_store.py` in the fraud service, `SummaryServiceTest` in the case service |
 | Technical logs | 14 days | Planned |
-| Kafka events | 7 days | Planned |
-| Events that were set aside (IDs and amounts) | 30 days | Planned |
+| Kafka events | 7 days | Done: `infra/check_platform.sh` |
+| Events that were set aside (IDs and amounts) | 30 days | Done: `infra/check_platform.sh`, and `SetAsideApiTest` in the case service |
 
 ## Controls
 
 | Control | Proof | Status |
 |---|---|---|
-| Account numbers masked | Unit test on logs and API responses | Planned |
-| No personal data sent to the AI | Test on the exact request | Planned |
-| Separate database users | Test that cross-access fails | Planned |
-| Clean-up job for expired data | Test with old records | Planned |
+| Account numbers masked | `TransferApiTest` and `OwnListsTest` in the wallet, and the service logs in `infra/demo/smoke.sh` | Done |
+| No personal data sent to the AI | Test on the exact request: `test_openai_model.py` in the fraud service | Done, never tried with the real AI |
+| Separate database users | `infra/check_platform.sh` tests that cross-access fails | Done |
+| Clean-up job for expired data | Tests with old records: `test_summary_store.py`, `test_ai_summary.py`, `SummaryServiceTest`, `SetAsideApiTest` | Partly: AI records, summaries and set-aside events. Not sent events in the outbox |

@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Draft for the local demo. Last updated 26 December 2026.** Review it before hosting the demo anywhere.
+**Draft for the local demo. Last updated 29 December 2026.** Review it before hosting the demo anywhere.
 
 **Who runs it:** Takunda Chidanika, contactable through takundachidanika.com.
 
@@ -10,15 +10,16 @@
 |---|---|---|
 | Demo user accounts | Login | Until the demo is reset |
 | Invented accounts, transfers and cases | To show the product | Until the demo is reset |
+| Analysts' notes | To show why a payment was approved or rejected | Until the demo is reset |
 | Audit log | To show who did what | Until the demo is reset |
 | AI inputs and summaries | To check AI quality | Up to 30 days |
-| Technical logs | To fix faults | Up to 14 days |
+| Technical logs | To fix faults | Until the demo is reset |
 
 **AI provider.** The amount, fraud score, rule names and history totals of a demo case may be sent to an outside AI provider, possibly in another country. Names and account numbers are not sent.
 
 **Automated decisions.** The demo scores and can block invented transfers automatically. It makes no decision about real people.
 
-**Cookies.** Login uses cookies that are needed for it to work. There is no advertising or tracking.
+**Cookies and browser storage.** Login uses cookies that are needed for it to work. While you log in, your browser also keeps one temporary value. It shows that the answer belongs to your browser, and it is removed when you come back. If you leave the login page halfway, it stays until a later login. There is no advertising or tracking.
 
 **Sharing.** Data is not sold.
 
