@@ -26,7 +26,7 @@ public interface SetAsideEventService {
     /** What was requested and is not sent yet, the oldest request first. */
     List<UUID> requestedReplays();
 
-    /** Empty if the event was deleted in the meantime. */
+    /** Empty if the event was sent or deleted in the meantime. */
     Optional<Replay> findReplay(UUID id);
 
     void markSent(UUID id);

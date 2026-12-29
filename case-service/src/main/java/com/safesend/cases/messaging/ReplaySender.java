@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Sends an event back to its original topic after an analyst asked for it, with the same key and value and without any
- * headers. A stop between sending and marking sends it twice, which is harmless: each service knows the event ID.
+ * headers. A stop between sending and marking sends it twice, and so can two copies of this service at the same moment.
+ * That moves no money twice, because the event ID stays the same.
  */
 @Component
 class ReplaySender {

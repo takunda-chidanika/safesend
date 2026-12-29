@@ -32,10 +32,12 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class LoginTest extends CaseTest {
 
     private UUID opened;
+    private UUID setAside;
 
     @BeforeEach
-    void openACase() {
+    void openACaseAndSetAnEventAside() {
         opened = insertCase("5000.00", 0);
+        setAside = insertEvent("transfer.scored", null, null, "1 hour");
     }
 
     /** Everything that is wrong with these tokens is wrong on its own: the rest of each one is valid. */
@@ -178,7 +180,8 @@ class LoginTest extends CaseTest {
     @ValueSource(strings = {"GET /", "GET /unknown", "GET /api/unknown", "GET /api/cases/", "GET /actuator",
             "GET /actuator/env", "GET /actuator/health/db", "GET /error", "GET /login", "POST /login", "GET /logout",
             "POST /logout", "GET /.well-known/oauth-protected-resource", "POST /api/cases", "DELETE /api/cases",
-            "OPTIONS /api/cases", "POST /api/cases/1/resolve",
+            "OPTIONS /api/cases", "POST /api/cases/1/resolve", "POST /api/set-aside-events",
+            "DELETE /api/set-aside-events", "POST /api/set-aside-events/1/replay",
             "POST /actuator/health", "POST /v3/api-docs"})
     void everythingElseNeedsATokenByDefault(String call) {
         String[] parts = call.split(" ");
@@ -241,21 +244,33 @@ class LoginTest extends CaseTest {
             assertThat(response.body()).doesNotContain(token, analyst.toString(), reason, "5000.00");
         }
 
-        for (String address : List.of("/api/cases?status=OPEN", "/api/cases/" + opened)) {
+        for (String address : List.of("/api/cases?status=OPEN", "/api/cases/" + opened, "/api/set-aside-events")) {
             assertThat(send(as(token, uri(address)).method("HEAD", BodyPublishers.noBody()).build()).statusCode())
                     .isEqualTo(403);
         }
         for (String method : List.of("HEAD", "GET", "PUT")) {
-            assertThat(send(as(token, uri("/api/cases/" + opened + "/resolve")).method(method, BodyPublishers.noBody())
-                    .build()).statusCode()).isEqualTo(403);
+            for (String address : List.of("/api/cases/" + opened + "/resolve",
+                    "/api/set-aside-events/" + setAside + "/replay")) {
+                assertThat(send(as(token, uri(address)).method(method, BodyPublishers.noBody()).build()).statusCode())
+                        .isEqualTo(403);
+            }
         }
 
-        assertThat(status(opened)).isEqualTo("OPEN");
+        assertNothingHappened();
         assertThat(auditedBy(analyst)).containsExactly(
                 refusal("LIST_CASES", reason), refusal("READ_CASE", reason), refusal("RESOLVE_CASE", reason),
-                refusal("LIST_CASES", reason), refusal("READ_CASE", reason),
-                refusal("RESOLVE_CASE", reason), refusal("RESOLVE_CASE", reason), refusal("RESOLVE_CASE", reason));
+                refusal("LIST_SET_ASIDE_EVENTS", reason), refusal("REPLAY_EVENT", reason),
+                refusal("LIST_CASES", reason), refusal("READ_CASE", reason), refusal("LIST_SET_ASIDE_EVENTS", reason),
+                refusal("RESOLVE_CASE", reason), refusal("REPLAY_EVENT", reason),
+                refusal("RESOLVE_CASE", reason), refusal("REPLAY_EVENT", reason),
+                refusal("RESOLVE_CASE", reason), refusal("REPLAY_EVENT", reason));
         assertThat(output.getAll()).doesNotContain(token);
+    }
+
+    private void assertNothingHappened() {
+        assertThat(status(opened)).isEqualTo("OPEN");
+        assertThat(db.sql("SELECT requested_at IS NULL FROM set_aside_events WHERE id = ?").param(setAside)
+                .query(Boolean.class).single()).isTrue();
     }
 
     private Audit refusal(String action, String reason) {
@@ -281,10 +296,10 @@ class LoginTest extends CaseTest {
             for (HttpRequest.Builder request : everyCall()) {
                 HttpResponse<String> response = send(request.header("Authorization", "Bearer " + token).build());
                 assertProblem(response, 500);
-                assertThat(response.body()).doesNotContain("5000.00", "cases\":");
+                assertThat(response.body()).doesNotContain("5000.00", "cases\":", "events\":");
             }
         });
-        assertThat(status(opened)).isEqualTo("OPEN");
+        assertNothingHappened();
     }
 
     @Test
@@ -292,9 +307,9 @@ class LoginTest extends CaseTest {
         String token = KEYCLOAK.sign(TestKeycloak.claims(analyst, "offline_access", "analyst")
                 .audience(List.of("account", TestKeycloak.AUDIENCE)).build());
 
-        for (HttpRequest.Builder request : everyCall()) {
-            assertThat(send(request.header("Authorization", "Bearer " + token).build()).statusCode()).isEqualTo(200);
-        }
+        assertThat(everyCall()).extracting(request ->
+                send(request.header("Authorization", "Bearer " + token).build()).statusCode())
+                .containsExactly(200, 200, 200, 200, 202);
     }
 
     @Test
@@ -310,7 +325,10 @@ class LoginTest extends CaseTest {
         return List.of(HttpRequest.newBuilder(uri("/api/cases?status=OPEN")),
                 HttpRequest.newBuilder(uri("/api/cases/" + opened)),
                 HttpRequest.newBuilder(uri("/api/cases/" + opened + "/resolve")).header("Content-Type", "application/json")
-                        .POST(BodyPublishers.ofString("{\"decision\":\"APPROVE\",\"note\":\"Checked\"}")));
+                        .POST(BodyPublishers.ofString("{\"decision\":\"APPROVE\",\"note\":\"Checked\"}")),
+                HttpRequest.newBuilder(uri("/api/set-aside-events")),
+                HttpRequest.newBuilder(uri("/api/set-aside-events/" + setAside + "/replay"))
+                        .POST(BodyPublishers.noBody()));
     }
 
     private static void assertUnauthorized(HttpResponse<String> response) {

@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
+import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -86,6 +88,28 @@ class SetAsideListenerTest extends EventTest {
 
         waiting().untilAsserted(() -> assertThat(saved(new EventPosition("transfer.requested", 0, place.offset())))
                 .singleElement().satisfies(saved -> assertThat(saved.value()).isEqualTo(large)));
+    }
+
+    /** Compressed, it fits into the topic. Unpacked and parsed, it could use up the memory after each restart again. */
+    @Test
+    void doesNotSaveWhatIsLargerThanTwoMegabytesAfterUnpacking(CapturedOutput output) throws Exception {
+        byte[] largest = new byte[2_097_152];
+        byte[] tooLarge = new byte[2_097_153];
+        Map<String, Object> settings = Map.of("bootstrap.servers", KAFKA.getBootstrapServers(),
+                "compression.type", "gzip", "max.request.size", 10_000_000);
+        var refused = new ArrayList<EventPosition>();
+        try (var producer = new KafkaProducer<>(settings, new ByteArraySerializer(), new ByteArraySerializer())) {
+            for (var letter : List.of(record("wallet", null, tooLarge, headers(place, REASON)),
+                    record("wallet", tooLarge, null, headers(place, REASON)))) {
+                refused.add(new EventPosition(letter.topic(), 0, producer.send(letter).get().offset()));
+            }
+            producer.send(record("wallet", null, largest, headers(place, REASON))).get();
+        }
+        waitForTheEndOf("wallet");
+
+        assertThat(saved(place)).singleElement().satisfies(saved -> assertThat(saved.value()).isEqualTo(largest));
+        assertThat(refused).allSatisfy(event ->
+                assertThat(linesWith(output, "Dead letter " + event + " was not saved")).isEqualTo(1));
     }
 
     /** One wrong part each. The producer is any container on the network, so nothing in a header is trusted. */

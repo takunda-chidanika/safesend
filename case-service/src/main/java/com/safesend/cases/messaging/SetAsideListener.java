@@ -35,6 +35,8 @@ class SetAsideListener {
             "safesend-reason", Pattern.compile("UNREADABLE_EVENT|UNKNOWN_TRANSFER|DETAILS_DO_NOT_MATCH|EVENT_ID_REUSED"),
             "safesend-set-aside-at",
             Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z"));
+    /** As much as the dead-letter topics take. Only a compressed event can be larger, once it is unpacked. */
+    private static final int MOST_BYTES = 2_097_152;
     private static final Logger log = LoggerFactory.getLogger(SetAsideListener.class);
 
     private final SetAsideEventService events;
@@ -50,11 +52,14 @@ class SetAsideListener {
             topics = {"wallet.dead-letter", "cases.dead-letter", "fraud.dead-letter"})
     void on(ConsumerRecord<byte[], byte[]> letter) {
         read(letter).ifPresentOrElse(events::save, () -> log.warn(
-                "Dead letter {} was not saved, because its headers are not as agreed",
+                "Dead letter {} was not saved, because its headers are not as agreed or it is too large",
                 new EventPosition(letter.topic(), letter.partition(), letter.offset())));
     }
 
     private Optional<SetAsideCopy> read(ConsumerRecord<byte[], byte[]> letter) {
+        if (isTooLarge(letter.key()) || isTooLarge(letter.value())) {
+            return Optional.empty(); // Before parsing, which needs many times that memory. An Error would repeat for ever.
+        }
         Map<String, String> headers = agreedHeaders(letter);
         var service = EventReader.valueOf(letter.topic().split("[.]")[0].toUpperCase(Locale.ROOT));
         if (headers.isEmpty() || !service.reads(headers.get("safesend-original-topic"))) {
@@ -73,6 +78,10 @@ class SetAsideListener {
             // The right shape, but a number that is too large or a day that does not exist.
             return Optional.empty();
         }
+    }
+
+    private static boolean isTooLarge(byte[] content) {
+        return content != null && content.length > MOST_BYTES;
     }
 
     /** All of them, each once and in the right shape, or none. */

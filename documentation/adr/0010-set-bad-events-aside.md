@@ -35,12 +35,13 @@ No transaction covers PostgreSQL and Kafka. In this order a stop at any point re
 
 **The list of the script cannot show what was already replayed.** The case service can, but knows nothing of a replay with the script. Kafka cannot change or delete a single record, and a note kept elsewhere could be wrong. So a replayed event stays in the list until its 30 days are over. The list marks an event with the same content as an earlier one: a second copy, or one that came back. `--all` sends each of them once, so trying again does not double them.
 
-**Bytes and not text:** Kafka's console tools turn text into bytes and change what is not valid UTF-8. The command therefore borrows the fraud service's image, whose Kafka library works on bytes. It believes no header blindly: the original topic must be one that this service reads, and what does not have exactly the agreed headers is neither printed nor sent. If one position holds different contents, at least one of them is false, so none is sent. `infra/check_platform.sh` tests the command, also in CI.
+**Bytes and not text:** Kafka's console tools turn text into bytes and change what is not valid UTF-8. The command therefore borrows the fraud service's image, whose Kafka library works on bytes. It believes no header blindly: the original topic must be one that this service reads, and what does not have exactly the agreed headers is neither printed nor sent. If one position holds different contents, at least one of them is false, so the command sends none. `infra/check_platform.sh` tests the command, also in CI.
 
 **The limits:**
 
 - **Nobody is alarmed** when an event is set aside. Analysts see how many are open, but only while they are logged in. If the case service is down, only the audit logs and the script show them.
 - **The payment stays as it is**, with its money reserved, until the cause is repaired. Then the event is replayed, or the wallet asks fraud again by itself, at most a day later (ADR 0015). That also works after the 30 days, when only the audit entry is left. It also brings back a lost decision of an analyst. Until the repair, the wrong event can come back each day and is set aside again.
+- **Different contents at one position are refused only by the script.** The case service lists each as a line of its own, and an analyst can have either one sent, also the false one. The list does not mark them. Two lines of one service with the same position are the sign, so look for the cause first.
 - **A faulty new version** could set many good events aside within minutes. `replay` with `--all` brings them back after the repair.
 - **Fraud's history has a gap:** later payments of the same sender are scored without the one that was set aside.
 - **Order is lost for a replayed event.** It arrives after newer ones of the same sender.

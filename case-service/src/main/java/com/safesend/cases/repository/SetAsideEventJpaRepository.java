@@ -57,10 +57,11 @@ interface SetAsideEventJpaRepository extends Repository<SetAsideEventEntity, UUI
             WHERE e.requestedAt IS NOT NULL AND e.sentAt IS NULL ORDER BY e.requestedAt, e.id""")
     List<UUID> findRequested();
 
+    /** Not if it was sent since the list was read, for example by another copy of this service. */
     @Query(value = """
             SELECT original_topic AS "topic", original_partition AS "partition", original_offset AS "offset",
                 message_key AS "key", value AS "value"
-            FROM set_aside_events WHERE id = :id""", nativeQuery = true)
+            FROM set_aside_events WHERE id = :id AND sent_at IS NULL""", nativeQuery = true)
     Optional<Content> findContent(UUID id);
 
     @Transactional

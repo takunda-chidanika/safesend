@@ -133,7 +133,14 @@ Only the exception `WrongEvent` sets an event aside. An error that nobody expect
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
 - **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
 - **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content.
-- **A Java `Error`**, such as no memory left, stops the service from reading Kafka at all until it is restarted. The event is neither set aside nor passed over. The log then says `Stopping container due to an Error`, and `/actuator/health` answers `503`, so Docker shows `unhealthy`. Nothing restarts by itself: a person has to do that. While Kafka is only down, health stays good, because the service still runs and waits.
+- **A Java `Error`**, such as no memory left, stops the listener that met it until the service is restarted. The event is neither set aside nor passed over. `/actuator/health` then answers `503`, so Docker shows `unhealthy`. There are two listeners, and one can stop while the other goes on. The name of the thread in the line `Stopping container due to an Error` says which one it was:
+
+  | Thread in the log | Listener | What stops |
+  |---|---|---|
+  | `[ntainer#0-0-C-1]`, with a number from 0 to 5 before the `-C` | `transfer.scored` | No new cases. Held payments wait |
+  | `[de-events-0-C-1]` | The three dead-letter topics | No new set-aside events in the list. Cases open as usual |
+
+  Nothing restarts by itself: a person has to do that. While Kafka is only down, health stays good, because the service still runs and waits.
 - While an outage lasts, act within 7 days. Kafka then deletes the waiting events.
 - If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
 
@@ -148,14 +155,20 @@ The service also reads `wallet.dead-letter`, `cases.dead-letter` and `fraud.dead
 
 - **The list** has at most 50 events, the open ones first and then the newest. `openCount` counts all open ones. It never shows the content or a payment ID, because reading the list is not recorded.
 - **`status`:** `OPEN` means that nobody asked to send it again, `SENDING` that somebody did, and `SENT` that Kafka has it. `SENT` does not mean that the service could use it. If the cause was not repaired, the event comes back as a new line with a new position.
-- **Only the first click counts.** The click and its audit entry are saved in one transaction, and a later click gets the current state. A job then sends the event (`cases.replays.delay`), so a click also counts while Kafka is down. A stop between sending and marking sends it twice, which is harmless: every service knows the `eventId`.
+- **Only the first click counts.** The click and its audit entry are saved in one transaction, and a later click gets the current state. A job then sends the event (`cases.replays.delay`), so a click also counts while Kafka is down.
+- **It can still leave twice** in two cases: after a stop between sending and marking, or if two copies of this service send it at the same moment, before one of them has marked it. No money moves twice, because the `eventId` stays the same and a service ignores one that it has handled. An unreadable event may have no `eventId` that can be used. It is then refused twice, and comes back as two lines.
 - **Exact bytes:** key and value are kept and sent as they were, also if they are not text or missing. The added headers are not sent. An event without a key can land on any partition.
 - **The same event is saved once**, by its service, position and content. Two different contents at one position are two lines. Kafka stores one event at each position, so then one of them is false, or Kafka was set up again with an empty disk. Ask before sending either. `infra/kafka/dead-letters.sh` refuses both.
 - **It has its own consumer group and thread**, so it cannot hold up the opening of cases. If it cannot save an event, it tries again without end. It never sets one aside, because that would go round in a circle. The job that sends has a thread of its own too, so it cannot hold up the analysts' decisions.
 - **Headers are not trusted**, because Kafka has no login. Without exactly the agreed ones, or with a topic that this service does not read, an event is not saved. The log then says `Dead letter wallet.dead-letter/0/5 was not saved`, never the content. `dead-letters.sh list` shows it as `UNUSABLE HEADERS`.
+- **At most 2 MB** for the key and for the value, as much as the topics take. A compressed event can be larger once it is unpacked. It is not saved either, and gets the same line in the log. Kafka's library has already unpacked it by then, so an event that unpacks to more than the whole memory would still stop the listener. No service here compresses its events.
 - **If Kafka always refuses an event**, for example because it is too large for its topic, it stays `SENDING` and is tried again until it is deleted. The others go on.
 - **Deleted after 29 days**, whatever their state, by a job like the one for summaries. If a consumer group is lost, the events come again from Kafka, but those already in the table are not added twice.
-- An older version of the service ignores the table. When this version is back, it continues where it stopped.
+- **After going back to an older version, empty the table by hand.** The older version ignores it, so nobody would delete the events in time. `infra/kafka/dead-letters.sh list` still shows them while Kafka keeps them. When this version is back, it continues where it stopped reading:
+
+  ```bash
+  docker compose exec -T postgres psql -U case_user -d case_db -c 'TRUNCATE set_aside_events' < /dev/null
+  ```
 
 ## Find held payments without a case
 

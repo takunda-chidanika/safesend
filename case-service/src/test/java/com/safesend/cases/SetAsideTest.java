@@ -3,7 +3,6 @@ package com.safesend.cases;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,18 +25,6 @@ public abstract class SetAsideTest extends CaseTest {
     @AfterEach
     void readAgain() {
         listeners.getListenerContainer("set-aside-events").start();
-    }
-
-    /** Saved by the wallet, this long ago. */
-    protected UUID insertEvent(String topic, byte[] key, byte[] value, String ago) {
-        UUID id = UUID.randomUUID();
-        db.sql("""
-                INSERT INTO set_aside_events (id, service, original_topic, original_partition, original_offset, reason,
-                    set_aside_at, correlation_id, message_key, value)
-                VALUES (?, 'WALLET', ?, 3, ?, 'UNKNOWN_TRANSFER', now() - ?::interval, ?, ?::bytea, ?::bytea)""")
-                .params(id, topic, ThreadLocalRandom.current().nextLong(1L << 60), ago, UUID.randomUUID(), key, value)
-                .update();
-        return id;
     }
 
     protected HttpResponse<String> replay(UUID id) {

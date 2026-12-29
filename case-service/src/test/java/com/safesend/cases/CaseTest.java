@@ -15,6 +15,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -111,6 +112,18 @@ public abstract class CaseTest {
                 VALUES (?, ?, ?, ?, ?::numeric, 'USD', 50, '{AMOUNT_UNUSUAL,NEW_RECIPIENT}', 'NEW', ?, 'OPEN',
                     now() - ? * interval '1 day', now())""")
                 .params(id, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), amount, UUID.randomUUID(), daysAgo)
+                .update();
+        return id;
+    }
+
+    /** Puts an event that the wallet set aside this long ago straight into the database. */
+    protected UUID insertEvent(String topic, byte[] key, byte[] value, String ago) {
+        UUID id = UUID.randomUUID();
+        db.sql("""
+                INSERT INTO set_aside_events (id, service, original_topic, original_partition, original_offset, reason,
+                    set_aside_at, correlation_id, message_key, value)
+                VALUES (?, 'WALLET', ?, 3, ?, 'UNKNOWN_TRANSFER', now() - ?::interval, ?, ?::bytea, ?::bytea)""")
+                .params(id, topic, ThreadLocalRandom.current().nextLong(1L << 60), ago, UUID.randomUUID(), key, value)
                 .update();
         return id;
     }

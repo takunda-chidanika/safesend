@@ -1,8 +1,13 @@
 package com.safesend.cases.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.safesend.cases.SetAsideTest;
+import com.safesend.cases.service.SetAsideEventService;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,8 +24,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 /** Uses case.resolved, which this service does not read itself. */
@@ -31,6 +38,13 @@ class ReplaySenderTest extends SetAsideTest {
 
     @Autowired
     private ReplaySender sender;
+
+    @Autowired
+    private SetAsideEventService events;
+
+    @Autowired
+    @Qualifier("unchangedBytes")
+    private KafkaTemplate<byte[], byte[]> unchangedBytes;
 
     @Autowired
     private ScheduledTaskHolder schedule;
@@ -65,6 +79,21 @@ class ReplaySenderTest extends SetAsideTest {
             assertThat(event.value()).isEqualTo(value);
         })));
         assertThat(ids).extracting(this::statusOf).containsOnly("SENT");
+    }
+
+    /** Another copy of the service read its list before this one sent the event. */
+    @Test
+    void aSecondSenderWithAnOldListSendsNothingTwice() {
+        UUID id = insertEvent(RESOLVED, NOT_UTF8, NOT_UTF8, "1 hour");
+        replay(id);
+        SetAsideEventService oldList = mock(SetAsideEventService.class, delegatesTo(events));
+        doReturn(events.requestedReplays()).when(oldList).requestedReplays();
+
+        sender.sendRequested();
+        new ReplaySender(oldList, unchangedBytes).sendRequested();
+
+        verify(oldList).requestedReplays();
+        assertThat(sent()).hasSize(1);
     }
 
     /** Also not in the log, where Spring puts key and value by default when sending fails. */
