@@ -124,7 +124,7 @@ The reasons are the same as in `documentation/adr/0004-apply-each-decision-once.
 
 Only the exception `WrongEvent` sets an event aside. An error that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
 
-- **A `REVIEW` event that was set aside usually means that a held payment has no case.** No analyst sees it, and its money stays reserved until the cause is repaired and the event is run again. The next section finds such payments.
+- **A `REVIEW` event that was set aside usually means that a held payment has no case.** No analyst sees it, and its money stays reserved until the cause is repaired. Then the event is run again, or the wallet asks fraud again by itself, at most a day later, and the case opens, see `documentation/adr/0015-ask-again-about-waiting-payments.md`. The next section finds such payments.
 - **After a contradiction there can be a case.** With `DETAILS_DO_NOT_MATCH` the payment always has one, and its details may be the wrong ones. With `EVENT_ID_REUSED` it may have one too. The command in the next section does not list such a payment. The audit log shows it, see "Look up a refused event".
 - An unreadable event is set aside even if it was an `APPROVE` or `BLOCK`, which need no case. Nobody can know.
 - **Order:** the service writes `REFUSED` to the audit log, copies the event to `cases.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
@@ -139,8 +139,10 @@ Only the exception `WrongEvent` sets an event aside. An error that nobody expect
 
 A held payment has no case in two situations:
 
-- **Its event was set aside**, and no other event opened a case. The money stays reserved until the cause is repaired and the event is run again from `cases.dead-letter`. Kafka keeps it there for 30 days.
-- **It was held for more than 7 days before this service first started.** Kafka has deleted its event, and nothing repairs such a payment yet. Its money stays reserved.
+- **Its event was set aside**, and no other event opened a case. The money stays reserved until the cause is repaired. Then the event is run again from `cases.dead-letter`, where Kafka keeps it for 30 days, or the wallet asks fraud again by itself.
+- **It was held for more than 7 days before this service first started.** Kafka has deleted its event. The wallet asks fraud again, at most a day later, and the case then opens.
+
+ADR 0015 (`documentation/adr/0015-ask-again-about-waiting-payments.md`) explains how the wallet asks again. A payment that has no case for more than a day needs a person who looks for the cause.
 
 This lists the transfer IDs of payments that wait for a person but have no case. Run it in Bash, from the root of the repository:
 
