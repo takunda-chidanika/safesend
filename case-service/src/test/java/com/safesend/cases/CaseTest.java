@@ -40,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "cases.relay.delay=1d",
         "cases.summaries.delay=1d",
+        "cases.replays.delay=1d",
         "cases.summaries.time-limit=3s",
         "spring.kafka.producer.properties[max.block.ms]=3000",
         "spring.kafka.producer.properties[request.timeout.ms]=2000",
@@ -76,10 +77,14 @@ public abstract class CaseTest {
         // As in infra/kafka/create-topics.sh. Left to the broker, a topic would get a single partition.
         try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1),
-                    new NewTopic(RESOLVED, PARTITIONS, (short) 1), new NewTopic(DEAD_LETTERS, 1, (short) 1)
-                            .configs(Map.of("max.message.bytes", "2097152"))))
+                    new NewTopic(RESOLVED, PARTITIONS, (short) 1), deadLetters("wallet"), deadLetters("cases"),
+                    deadLetters("fraud")))
                     .all().toCompletionStage().toCompletableFuture().join();
         }
+    }
+
+    private static NewTopic deadLetters(String service) {
+        return new NewTopic(service + ".dead-letter", 1, (short) 1).configs(Map.of("max.message.bytes", "2097152"));
     }
 
     protected static final JsonMapper JSON = new JsonMapper();
@@ -199,6 +204,7 @@ public abstract class CaseTest {
     protected static ConfigurableApplicationContext startService(List<Class<?>> more, String... properties) {
         var settings = new LinkedHashMap<String, String>();
         Stream.concat(Stream.of("--server.port=0", "--cases.relay.delay=1d", "--cases.summaries.delay=1d",
+                "--cases.replays.delay=1d",
                 "--" + TestFraud.URL_PROPERTY + "=http://127.0.0.1:1",
                 "--" + TestFraud.TOKEN_PROPERTY + "=http://127.0.0.1:1/token",
                 "--" + TestFraud.SECRET_PROPERTY + "=" + TestFraud.SECRET,

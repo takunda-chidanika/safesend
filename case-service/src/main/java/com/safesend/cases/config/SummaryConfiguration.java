@@ -49,7 +49,11 @@ class SummaryConfiguration {
      */
     @Bean(defaultCandidate = false, destroyMethod = "shutdownNow")
     ScheduledExecutorService summaryThread() {
-        var threads = new CustomizableThreadFactory("summaries-");
+        return ownThread("summaries-");
+    }
+
+    static ScheduledExecutorService ownThread(String name) {
+        var threads = new CustomizableThreadFactory(name);
         threads.setDaemon(true);
         return Executors.newSingleThreadScheduledExecutor(threads);
     }

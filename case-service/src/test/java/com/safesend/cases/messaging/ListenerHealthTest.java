@@ -17,7 +17,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 
 /** Health shows a listener that stopped for good, but not one that only waits for Kafka. */
 class ListenerHealthTest extends EventTest {
@@ -53,8 +52,7 @@ class ListenerHealthTest extends EventTest {
     @Test
     void oneDeadThreadOfSixIsEnough() {
         try (var service = start(List.of(), KAFKA.getBootstrapServers())) {
-            var listener = (ConcurrentMessageListenerContainer<?, ?>) service
-                    .getBean(KafkaListenerEndpointRegistry.class).getListenerContainers().iterator().next();
+            var listener = scoredListener(service.getBean(KafkaListenerEndpointRegistry.class));
             assertThat(health(service)).isEqualTo(200);
 
             listener.getContainers().get(3).stopAbnormally(() -> { });

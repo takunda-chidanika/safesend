@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
@@ -50,8 +51,9 @@ class CaseConfiguration {
     }
 
     /**
-     * For copies of wrong events. Their headers can push a large event over the usual limit of 1 MB, so this producer
-     * and its topic allow 2 MB. Not a default candidate, so that Spring Boot still makes the usual template for text.
+     * For copies of wrong events, and for sending them again. The headers of a copy can push a large event over the usual
+     * limit of 1 MB, so this producer and the topics of the copies allow 2 MB. Not a default candidate, so that Spring
+     * Boot still makes the usual template for text.
      */
     @Bean(defaultCandidate = false)
     KafkaTemplate<byte[], byte[]> unchangedBytes(ProducerFactory<byte[], byte[]> producers) {
@@ -59,6 +61,12 @@ class CaseConfiguration {
                 ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class,
                 ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class,
                 ProducerConfig.MAX_REQUEST_SIZE_CONFIG, 2_097_152));
+    }
+
+    /** For sending set-aside events again. For the same reasons as summaryThread: Kafka can take 30 seconds for each. */
+    @Bean(defaultCandidate = false, destroyMethod = "shutdownNow")
+    ScheduledExecutorService replayThread() {
+        return SummaryConfiguration.ownThread("replays-");
     }
 
     /**

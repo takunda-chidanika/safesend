@@ -28,6 +28,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 
 /** Sends fraud's decisions to this service through Kafka, and looks at what became of the wrong ones. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -41,8 +43,10 @@ abstract class EventTest extends CaseTest {
     /** Shared like the containers, because opening new ones for each question would take minutes in total. */
     private static final Map<String, Object> KAFKA_ADDRESS = Map.of("bootstrap.servers", KAFKA.getBootstrapServers());
     protected static final Admin ADMIN = Admin.create(KAFKA_ADDRESS);
-    private static final KafkaProducer<byte[], byte[]> PRODUCER =
-            new KafkaProducer<>(KAFKA_ADDRESS, new ByteArraySerializer(), new ByteArraySerializer());
+    /** Allows 2 MB, like the producers of the copies. */
+    private static final KafkaProducer<byte[], byte[]> PRODUCER = new KafkaProducer<>(
+            Map.of("bootstrap.servers", KAFKA.getBootstrapServers(), "max.request.size", 2_097_152),
+            new ByteArraySerializer(), new ByteArraySerializer());
     private static final KafkaConsumer<byte[], byte[]> DEAD_LETTER_READER =
             new KafkaConsumer<>(KAFKA_ADDRESS, new ByteArrayDeserializer(), new ByteArrayDeserializer());
     private static final List<ConsumerRecord<byte[], byte[]>> COPIES = new ArrayList<>();
@@ -78,9 +82,12 @@ abstract class EventTest extends CaseTest {
     }
 
     protected static EventPosition publish(int partition, byte[] key, byte[] value) {
-        var saved = PRODUCER.send(new ProducerRecord<>(SCORED, partition, key, value));
+        return publish(new ProducerRecord<>(SCORED, partition, key, value));
+    }
+
+    protected static EventPosition publish(ProducerRecord<byte[], byte[]> event) {
         try {
-            return new EventPosition(SCORED, partition, saved.get().offset());
+            return new EventPosition(event.topic(), event.partition(), PRODUCER.send(event).get().offset());
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
@@ -113,6 +120,13 @@ abstract class EventTest extends CaseTest {
         return db.sql("""
                 SELECT actor, action, entity_type, entity_id, outcome, reason_code, correlation_id
                 FROM audit_log WHERE event_position = ?""").param(event.toString()).query(Refusal.class).list();
+    }
+
+    /** The one that opens cases. */
+    protected static ConcurrentMessageListenerContainer<?, ?> scoredListener(KafkaListenerEndpointRegistry listeners) {
+        return (ConcurrentMessageListenerContainer<?, ?>) listeners.getListenerContainers().stream()
+                .filter(each -> List.of(each.getContainerProperties().getTopics()).contains(SCORED)).findFirst()
+                .orElseThrow();
     }
 
     /** Exactly one entry in the audit log and one identical copy. */
