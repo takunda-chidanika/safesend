@@ -10,7 +10,7 @@ For the one-page picture, see `documentation/system-design.png`, or the `.gif` f
 | `04-suspicious-payment` | What happens when a payment needs review? |
 | `05-deployment-local-demo` | Where does each part run, and what is load balanced? |
 
-These show the planned design. Update them when the code differs.
+These show the planned design. The second wallet in them was not built. Update them when the code differs.
 
 Pictures are here. Editable Excalidraw files and `model.json` are in `c4/`. Make structural changes in `model.json` and redraw, because edits made in Excalidraw do not flow back.
 

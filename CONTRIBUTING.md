@@ -1,6 +1,6 @@
 # Contributing
 
-The repository is private, so contributions are by invitation.
+This is a personal project, so contributions are by invitation.
 
 1. Read `documentation/architecture.md` and the files in `policies/`.
 2. Work on a branch and keep each pull request to one small change.

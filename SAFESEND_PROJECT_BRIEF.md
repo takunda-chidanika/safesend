@@ -203,8 +203,8 @@ Every event uses the same envelope:
 | Database | Tables |
 |---|---|
 | wallet_db | accounts, transfers, ledger_entries, audit_log, outbox, processed_events |
-| fraud_db | transfer_history, decisions (old and new result for each transfer), audit_log |
-| case_db | cases, case_notes, audit_log, ai_calls, outbox, processed_events |
+| fraud_db | transfer_history, decisions (old and new result for each transfer), summaries, ai_calls, audit_log |
+| case_db | cases, case_notes, case_summaries, audit_log, outbox, processed_events, set_aside_events |
 
 - Available balance = balance minus reserved.
 - Each completed transfer writes two ledger entries, one debit and one credit. Entries are never updated or deleted.
@@ -376,7 +376,7 @@ safesend/
     architecture.md code structure for every service
     c4/
     adr/            one page per decision
-    requirements.md user stories with acceptance criteria
+    licences/       licence texts of copied files
   legal/            terms, privacy, checklist before real use
   policies/         data, security, AI use, incidents
   LICENSE  SECURITY.md  CONTRIBUTING.md  CODE_OF_CONDUCT.md  THIRD_PARTY_NOTICES.md
@@ -418,7 +418,7 @@ In this order:
 2. Tracing across services with OpenTelemetry
 3. Harden Keycloak: production mode, HTTPS and two-step login for analysts
 4. Mule account detection (needs a new `transfer.completed` event)
-5. Clean-up job for expired data, plus dependency and secret scans in CI
+5. Clean-up of the outbox and technical logs, plus dependency and secret scans in CI
 6. A review step for blocked payments, so no customer is rejected by a machine alone
 7. A trained model, introduced through the same SHADOW mode
 
