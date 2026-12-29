@@ -115,8 +115,4 @@ class SummaryThreadTest extends CaseTest {
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
                         "{\"decision\":\"APPROVE\",\"note\":\"Checked\"}")).build()).statusCode();
     }
-
-    private static int health(ConfigurableApplicationContext service) {
-        return send(HttpRequest.newBuilder(uri(service, "/actuator/health")).build()).statusCode();
-    }
 }

@@ -192,6 +192,11 @@ public abstract class CaseTest {
 
     /** Another case service on the same database. Nobody answers it about summaries. A later setting wins. */
     protected static ConfigurableApplicationContext startService(String... properties) {
+        return startService(List.of(), properties);
+    }
+
+    /** The same with more beans, for a part that has to fail. */
+    protected static ConfigurableApplicationContext startService(List<Class<?>> more, String... properties) {
         var settings = new LinkedHashMap<String, String>();
         Stream.concat(Stream.of("--server.port=0", "--cases.relay.delay=1d", "--cases.summaries.delay=1d",
                 "--" + TestFraud.URL_PROPERTY + "=http://127.0.0.1:1",
@@ -201,7 +206,12 @@ public abstract class CaseTest {
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword()), Stream.of(properties))
                 .forEach(setting -> settings.put(setting.split("=", 2)[0], setting));
-        return new SpringApplicationBuilder(CaseApplication.class).run(settings.values().toArray(String[]::new));
+        return new SpringApplicationBuilder(CaseApplication.class).sources(more.toArray(Class<?>[]::new))
+                .run(settings.values().toArray(String[]::new));
+    }
+
+    protected static int health(ConfigurableApplicationContext service) {
+        return send(HttpRequest.newBuilder(uri(service, "/actuator/health")).build()).statusCode();
     }
 
     protected static URI uri(ConfigurableApplicationContext service, String path) {

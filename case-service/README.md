@@ -130,7 +130,7 @@ Only the exception `WrongEvent` sets an event aside. An error that nobody expect
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
 - **The copy** has the same key and value, byte for byte. Its headers name the original position, the reason and the time, never an error text. Kafka keeps it for 30 days.
 - **In the log:** `is wrong, try` for each try, `was set aside` with position and reason, `could not be set aside`, and `will be tried again`. Never the content. Nobody is told, so somebody has to look.
-- **A Java `Error`**, such as no memory left, stops the service from reading Kafka at all until it is restarted. The event is neither set aside nor passed over. The log then says `Stopping container due to an Error`, and health does not show it.
+- **A Java `Error`**, such as no memory left, stops the service from reading Kafka at all until it is restarted. The event is neither set aside nor passed over. The log then says `Stopping container due to an Error`, and `/actuator/health` answers `503`, so Docker shows `unhealthy`. Nothing restarts by itself: a person has to do that. While Kafka is only down, health stays good, because the service still runs and waits.
 - While an outage lasts, act within 7 days. Kafka then deletes the waiting events.
 - If Kafka is set up again with an empty disk, its positions start again at 0. A new wrong event can then have the position of an old one, and gets a copy but no entry of its own.
 
