@@ -98,7 +98,7 @@ The wallet reads `case.resolved` from Kafka in the same way, with the same locks
 
 Only the exception `WrongEvent` sets an event aside. An exception that nobody expected holds payments up, which somebody notices, and does not quietly set them aside.
 
-**A Java `Error` is different**, such as a `StackOverflowError` or no memory left. The event is not set aside, but Spring stops the listener thread instead of trying again. The log says `Stopping container due to an Error`, and `/actuator/health` does not show it. Restart the wallet after the cause is repaired.
+**A Java `Error` is different**, such as a `StackOverflowError` or no memory left. The event is not set aside, but Spring stops all six threads of that topic instead of trying again. The log says `Stopping container due to an Error`, `/actuator/health` answers `503`, and Docker shows the wallet as `unhealthy`. The wallet still accepts payments. Nothing restarts it by itself, so restart it after the cause is repaired. While only Kafka is down, health stays `200`, because the listeners still run and wait.
 
 - **Order:** the wallet writes `REFUSED` to the audit log, copies the event to `wallet.dead-letter`, waits until Kafka confirms the copy, and only then moves on. If a step fails, the event is tried again from the start. It is never passed over without both.
 - **Once:** `event_position`, such as `transfer.scored/3/17`, is unique in the audit log. After a stop at the wrong moment there can be a second copy, which is harmless, but never a second entry.
