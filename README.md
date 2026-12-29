@@ -124,6 +124,7 @@ One published port, `http://localhost:8080`, for your own computer only:
 |---|---|
 | `/api/transfers`, `/api/transfers/{id}`, `/api/accounts` and `/api/accounts/{id}` | Payments. Every call needs a customer's token |
 | `/api/cases?status=OPEN`, `/api/cases/{id}` and `/api/cases/{id}/resolve` | Held payments. Every call needs an analyst's token |
+| `/api/set-aside-events` and `/api/set-aside-events/{id}/replay` | Events that a service could not use, and sending one again. Every call needs an analyst's token |
 | `/api/fraud/comparison` | Old versus new fraud rules. It needs an analyst's token |
 | `/auth/realms/safesend/...` and `/auth/resources/` | Login, only the addresses it needs |
 

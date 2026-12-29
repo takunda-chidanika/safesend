@@ -27,6 +27,8 @@ public abstract class GatewayTest {
     protected static final String TRANSFER = "/api/transfers/33333333-3333-4333-8333-333333333333";
     protected static final String CASES = "/api/cases";
     protected static final String CASE = "/api/cases/44444444-4444-4444-8444-444444444444";
+    protected static final String SET_ASIDE = "/api/set-aside-events";
+    protected static final String REPLAY = SET_ASIDE + "/55555555-5555-4555-8555-555555555555/replay";
     protected static final String COMPARISON = "/api/fraud/comparison";
     protected static final String NOTE = "The customer was on holiday";
     protected static final String DECISION = "{\"decision\":\"APPROVE\",\"note\":\"" + NOTE + "\"}";
@@ -108,6 +110,11 @@ public abstract class GatewayTest {
 
     protected String decision() {
         return post(CASE + "/resolve", DECISION, login(token), "Content-Type: application/json");
+    }
+
+    /** Without a body, so with a length of 0, as a browser sends it. */
+    protected String replay() {
+        return post(REPLAY, "", login(token));
     }
 
     protected String comparison() {

@@ -2,6 +2,8 @@ package com.safesend.gateway.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.safesend.gateway.FakeWallet;
+import com.safesend.gateway.FakeWallet.Reaction;
 import com.safesend.gateway.FakeWallet.Received;
 import com.safesend.gateway.GatewayTest;
 import com.safesend.gateway.RawHttp.Answer;
@@ -43,6 +45,34 @@ class GatewayRoutesTest extends GatewayTest {
     }
 
     @Test
+    void passesOnTheTwoCallsAboutSetAsideEventsToTheCaseService() {
+        for (String request : List.of(request("GET " + SET_ASIDE, login(token)), replay())) {
+            Answer answer = send(request);
+            assertThat(answer.status()).isEqualTo(202);
+            assertThat(answer.all("X-Served-By")).containsExactly(INSTANCE);
+        }
+        assertThat(CASE_SERVICE.received()).extracting(Received::requestLine).containsExactly(
+                "GET /api/set-aside-events HTTP/1.1", "POST " + REPLAY + " HTTP/1.1");
+        assertThat(WALLET.arrived()).isZero();
+        assertThat(FRAUD.arrived()).isZero();
+    }
+
+    /** As with the ID of a case, the gateway does not check it, and the case service answers. */
+    @Test
+    void anIdThatIsNotAUuidIsRefusedByTheCaseService() {
+        for (String call : List.of("GET /api/cases/1", "POST /api/set-aside-events/1/replay")) {
+            CASE_SERVICE.next(Reaction.send(FakeWallet.answer("400 Bad Request", "{\"detail\":\"from the case service\"}")));
+
+            Answer answer = send(request(call, login(token)));
+
+            assertThat(answer.status()).as(call).isEqualTo(400);
+            assertThat(answer.body()).as(call).isEqualTo("{\"detail\":\"from the case service\"}");
+        }
+        assertThat(CASE_SERVICE.received()).extracting(Received::requestLine).containsExactly(
+                "GET /api/cases/1 HTTP/1.1", "POST /api/set-aside-events/1/replay HTTP/1.1");
+    }
+
+    @Test
     void passesOnTheComparisonToTheFraudService() {
         Answer answer = send(comparison());
 
@@ -72,7 +102,20 @@ class GatewayRoutesTest extends GatewayTest {
             "OPTIONS /api/cases/1/resolve", "POST /api/cases/1/resolve/", "POST /api/cases/1/resolve/1",
             "POST /api/cases/1/Resolve", "POST /api/cases/1/reopen", "POST /api/cases/resolve", "GET /api/Cases",
             "GET /api/case", "GET /api/%63ases?status=OPEN", "GET /api/cases/%31", "POST /api/cases/%31/resolve",
-            "POST /api/cases/1/%72esolve", "GET /api/fraud", "GET /api/fraud/",
+            "POST /api/cases/1/%72esolve",
+            "GET /api/set-aside-events/", "HEAD /api/set-aside-events", "POST /api/set-aside-events",
+            "PUT /api/set-aside-events", "PATCH /api/set-aside-events", "DELETE /api/set-aside-events",
+            "OPTIONS /api/set-aside-events", "GET /api/set-aside-events/1", "POST /api/set-aside-events/1",
+            "DELETE /api/set-aside-events/1", "GET /api/set-aside-events/1/", "POST /api/set-aside-events/replay",
+            "GET /api/set-aside-events/1/replay", "HEAD /api/set-aside-events/1/replay",
+            "PUT /api/set-aside-events/1/replay", "PATCH /api/set-aside-events/1/replay",
+            "DELETE /api/set-aside-events/1/replay", "OPTIONS /api/set-aside-events/1/replay",
+            "POST /api/set-aside-events/1/replay/", "POST /api/set-aside-events/1/replay/1",
+            "POST /api/set-aside-events/1/2/replay", "POST /api/set-aside-events/1/Replay",
+            "POST /api/set-aside-events/1/resolve", "POST /api/cases/1/replay", "GET /api/Set-Aside-Events",
+            "GET /api/set-aside-event", "GET /api/%73et-aside-events", "GET /api/set%2daside-events",
+            "POST /api/set-aside-events/%31/replay", "POST /api/set-aside-events/1/%72eplay",
+            "GET /api/fraud", "GET /api/fraud/",
             "GET /api/fraud/comparison/", "GET /api/fraud/comparison/1", "HEAD /api/fraud/comparison",
             "POST /api/fraud/comparison", "PUT /api/fraud/comparison", "PATCH /api/fraud/comparison",
             "DELETE /api/fraud/comparison", "OPTIONS /api/fraud/comparison", "GET /api/Fraud/comparison",
@@ -102,6 +145,11 @@ class GatewayRoutesTest extends GatewayTest {
             "GET /api//cases", "GET /api/cases//1", "GET /api/cases/../accounts/1", "GET /api/cases/1%2fresolve",
             "POST /api/cases/1;x/resolve", "POST /api/cases/1/resolve;x", "POST /api/cases/1%2fresolve",
             "POST /api/cases//resolve", "POST /api/cases/../transfers",
+            "GET /api//set-aside-events", "GET /api/set-aside-events;x", "GET /api/set-aside-events%2f",
+            "GET /api/set-aside-events%00", "GET /api/set-aside-events/../cases", "POST /api/set-aside-events//replay",
+            "POST /api/set-aside-events/1;x/replay", "POST /api/set-aside-events/1/replay;x",
+            "POST /api/set-aside-events/1%2freplay", "POST /api/set-aside-events/1/replay%2f",
+            "POST /api/set-aside-events/../transfers", "POST /api/set-aside-events/%2e%2e/replay",
             "GET /api//fraud/comparison", "GET /api/fraud//comparison", "GET /api/fraud/comparison;x",
             "GET /api/fraud;x/comparison", "GET /api/fraud/../fraud/comparison", "GET /api/fraud/comparison/../../health",
             "GET /api/fraud%2fcomparison", "GET /api/fraud/comparison%2f", "GET /api/fraud/comparison%00",
