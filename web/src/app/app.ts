@@ -17,6 +17,7 @@ import { MatToolbar } from '@angular/material/toolbar';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, skip } from 'rxjs';
 import { Session } from './core/session';
+import { OpenProblems } from './features/problems/open-problems';
 
 @Component({
   imports: [
@@ -42,6 +43,7 @@ export class App {
   });
 
   protected readonly session = inject(Session);
+  protected readonly openProblems = inject(OpenProblems);
   protected readonly phone = toSignal(
     inject(BreakpointObserver)
       .observe('(max-width: 767px)')
@@ -52,6 +54,7 @@ export class App {
   protected readonly menuVisible = computed(() => !this.phone() || this.menuOpen());
 
   constructor() {
+    this.openProblems.watch();
     inject(Router)
       .events.pipe(
         filter((event) => event instanceof NavigationEnd),

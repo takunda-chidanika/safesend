@@ -1,6 +1,6 @@
 # SafeSend web app
 
-The Angular app: login, menu, legal pages, the payments screen, the review queue for cases, and the comparison of the old and new fraud rules. The design rules are in [web-design.md](../documentation/web-design.md).
+The Angular app: login, menu, legal pages, the payments screen, the review queue for cases, the comparison of the old and new fraud rules, and the set-aside events (Problems). The design rules are in [web-design.md](../documentation/web-design.md).
 
 ## Commands
 
@@ -30,6 +30,7 @@ The build copies the terms and the privacy notice from `../legal`. Set `LEGAL_DI
 - `keycloak-js` does the whole login, and only `src/app/core/session.ts` uses it. The password is typed on Keycloak's page.
 - Tokens are only in memory. A reload forgets them. On a page for customers or analysts, Keycloak then logs the person in again without a password. The start page and the legal pages do not ask Keycloak, so there the app looks logged out.
 - A token is refreshed only when a call needs one, never by a timer. So an unattended tab does not keep the login alive, and Keycloak's own idle limit works. The payments page updates by itself, but it stops after 10 minutes without input.
+- The number beside Problems in the menu is asked for once a minute. That call is marked `BACKGROUND`: it uses the present token while it is valid and never refreshes it, so it neither extends the login nor leads to the login page. After the token has expired, the number stays as it is until something the person does refreshes it.
 - Only a refusal by Keycloak ends the login. If a refresh fails for another reason, such as a lost connection, the person stays logged in and on the page. Calls use the current token while it is valid. After that they fail with `LoginNotRenewed`, and the next call tries again.
 - One failure looks like a refusal: if Keycloak handled a refresh but its answer was lost, the refresh token is used up. The next refresh is then refused and the login ends.
 - The tabs of a browser share one login. After a logout, or a newer login, the other tabs forget everything and go to the start page. They tell each other through a `BroadcastChannel`: the word `logout`, or the time when the password was typed. Never a token, an ID or a name.

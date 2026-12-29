@@ -8,6 +8,7 @@ const ICONS = {
   payments: 'M4 9h15M15 5l4 4-4 4M20 15H5M9 11l-4 4 4 4',
   cases: 'M7 4h10v16H7zM10 9h4M10 12h4M10 15h2',
   comparison: 'M4 20h16M8 20v-9M12 20V5M16 20v-6',
+  problems: 'M12 4l9 16H3zM12 10v4M12 17v1',
   logout: 'M14 5H6v14h8M10 12h10M17 9l3 3-3 3',
 };
 

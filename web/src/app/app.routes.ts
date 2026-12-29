@@ -5,6 +5,7 @@ import { Cases } from './features/cases/cases';
 import { Comparison } from './features/comparison/comparison';
 import { LegalPage } from './features/legal/legal-page';
 import { Payments } from './features/payments/payments';
+import { Problems } from './features/problems/problems';
 import { Start } from './features/start/start';
 
 export const routes: Routes = [
@@ -34,6 +35,12 @@ export const routes: Routes = [
     component: Comparison,
     canActivate: [only('analyst')],
     title: 'Comparison - SafeSend',
+  },
+  {
+    path: 'problems',
+    component: Problems,
+    canActivate: [only('analyst')],
+    title: 'Problems - SafeSend',
   },
   {
     path: 'terms',

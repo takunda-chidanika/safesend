@@ -1,0 +1,40 @@
+.events {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  padding: 12px 16px;
+  background: var(--safesend-white);
+  // A position or an unknown code has no spaces.
+  overflow-wrap: anywhere;
+
+  h2 {
+    margin: 0 0 8px;
+    font: var(--mat-sys-title-medium);
+  }
+
+  p {
+    margin: 0 0 8px;
+  }
+}
+
+.since {
+  font: var(--mat-sys-body-small);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+li .result {
+  margin: 8px 0 0;
+
+  &:empty {
+    margin: 0;
+  }
+}

@@ -50,6 +50,7 @@ start_as() { both ok; sleep 6; get "$ACCOUNT" > /dev/null; get "$ACCOUNT" > /dev
 
 ACCOUNT=/api/accounts/11111111-1111-4111-8111-111111111111
 CASE=/api/cases/33333333-3333-4333-8333-333333333333
+REPLAY=/api/set-aside-events/44444444-3333-4333-8333-333333333333/replay
 LOGIN=/auth/realms/safesend/protocol/openid-connect
 
 # The names and the placeholder are what the real build writes. The files that must not be served exist too.
@@ -164,6 +165,8 @@ done <<PATHS
 /cases/33333333-3333-4333-8333-333333333333/resolve
 /comparison/
 /comparison/x
+/problems/
+/problems/x
 /terms/../index.html
 /%70ayments
 /login
@@ -281,7 +284,7 @@ header() { grep -i "^$1: " <<< "$2" | cut -d ' ' -f 2-; }
 rules="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-CODE'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 seen=''
 # Each request asks for a compressed part of the page.
-for page in / / /payments /cases "${CASE#/api}" /comparison /terms /privacy; do
+for page in / / /payments /cases "${CASE#/api}" /comparison /problems /terms /privacy; do
   answer=$(request -i -H 'Accept-Encoding: gzip, br' -H 'Range: bytes=0-20' \
     "http://localhost:8080$page?code=SECRET-QUERY" | tr -d '\r')
   policy=$(header content-security-policy "$answer")
@@ -294,7 +297,7 @@ for page in / / /payments /cases "${CASE#/api}" /comparison /terms /privacy; do
   same "page $page: the page holds the code of its header, twice, and no placeholder" \
     "$(tail -n 1 <<< "$answer")" "<!doctype html><app-root ngCspNonce=\"$code\"></app-root><style nonce=\"$code\"></style>"
 done
-same "8 loads get 8 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 8
+same "9 loads get 9 different codes" "$(grep . <<< "$seen" | sort -u | wc -l)" 9
 # These are the values that NGINX itself would compare for this file. One at a time, because it answers 304 to both
 # together only if both fit, and each needs its own line in nginx.conf. After a 304 the page would keep an old code.
 read -r seconds size < <(stat -c '%Y %s' "$TEST_WEB/index.html")
@@ -364,6 +367,14 @@ problem 502 'Try again in a moment' "http://localhost:8080$CASE"
 start_as hang
 problem 504 "$decision_unknown" -d '{}' "http://localhost:8080$CASE/resolve"
 same "POST for a case, no answer: the gateways received it once" "$(total)" 1
+send_again_unknown='"detail":"The result is unknown. Clicking again is safe: a second click does nothing more."}'
+start_as close
+problem 502 "$send_again_unknown" -X POST "http://localhost:8080$REPLAY"
+same "POST to send an event again, close: the gateways received it once" "$(total)" 1
+problem 502 'Try again in a moment' http://localhost:8080/api/set-aside-events
+start_as hang
+problem 504 "$send_again_unknown" -X POST "http://localhost:8080$REPLAY"
+same "POST to send an event again, no answer: the gateways received it once" "$(total)" 1
 
 echo "== Rate limits"
 # Arguments: a status, number of requests, how many at once, path, options. Prints how many got that status.
@@ -406,6 +417,8 @@ get /api/cases > /dev/null
 get "$CASE" > /dev/null
 get /api/accounts > /dev/null
 get /api/fraud/comparison > /dev/null
+get /api/set-aside-events > /dev/null
+get /api/set-aside-events/SECRET-PATH/replay > /dev/null
 # Only the exact address is written down. These hold no secret, so they are looked for by name below.
 for path in /api/fraud /api/fraud/ /api/fraud/other /api/fraud/comparison/ /api/fraud/comparison/other \
   /api/fraud/comparisons /api/fraud/Comparison /api/Fraud/comparison; do
@@ -421,9 +434,10 @@ for _ in $(seq 20); do
   sleep 0.5
 done
 for expected in "GET $ACCOUNT 200" "POST /api/transfers 502" "POST /api/transfers 504" "GET $LOGIN/auth 429" \
-  "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /comparison 200" "GET /terms 200" \
+  "GET /api/accounts 200" "GET / 200" "GET /payments 200" "GET /cases 200" "GET ${CASE#/api} 200" "GET /comparison 200" "GET /problems 200" "GET /terms 200" \
   "GET /privacy 200" "GET /(file) 200" "GET /media/(file) 200" "GET /legal/(file) 200" "GET /(file) 404" \
   "GET /api/cases 200" "GET $CASE 200" "POST $CASE/resolve 502" "POST $CASE/resolve 504" \
+  "GET /api/set-aside-events 200" "POST /api/set-aside-events/(id)/replay 502" "POST /api/set-aside-events/(id)/replay 504" \
   "GET /api/fraud/comparison 200" 'GET (other) 200' "POST $LOGIN/token 200"; do
   grep -qF -- "$expected" <<< "$logs" && ok "the log shows: $expected" || bad "the log does not show: $expected"
 done
@@ -433,6 +447,7 @@ else
   ok "the log holds no query, token, cookie, body, account number or forged name"
 fi
 
+same "the log never holds the ID of a set-aside event" "$(grep -c 44444444 <<< "$logs")" 0
 same "below /api/fraud the log shows only the comparison" \
   "$(grep -ioE ' /api/fraud[^ ]*' <<< "$logs" | sort | uniq -c | tr -s ' ')" " 1 /api/fraud/comparison"
 
