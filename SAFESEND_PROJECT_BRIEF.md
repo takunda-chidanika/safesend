@@ -13,7 +13,7 @@ SafeSend is a working name and the bank is fictional. Demo data only: no real mo
 | Legacy modernisation | Old and new checks run side by side, then switch over (section 10) |
 | Enterprise Java | Spring Boot on Java 17, 21 and 25, JPA, transactions, outbox |
 | Security | Keycloak, OAuth 2.0 and OpenID Connect, roles, service accounts (section 5) |
-| Availability | Load balancing across gateways and wallets (section 6) |
+| Availability | Load balancing across two gateways (section 6) |
 | Event-driven integration | Kafka, versioned contracts, dead letter topics |
 | Quality engineering | Money tests, contract checks, CI gates (section 15) |
 | Applied AI with governance | Human decision, audit trail, evaluation set (section 11) |
@@ -39,22 +39,18 @@ flowchart LR
   LB -- /auth --> KC[Keycloak]
   LB -- /api --> G1[Gateway 1]
   LB -- /api --> G2[Gateway 2]
-  G1 --> W1[Wallet 1]
-  G1 --> W2[Wallet 2]
-  G2 --> W1
-  G2 --> W2
+  G1 --> W[Wallet]
+  G2 --> W
   G1 --> C[Case service]
   G2 --> C
   G1 --> F[Fraud service]
   G2 --> F
   C -- AI summary --> F
   KC --> KDB[(keycloak_db)]
-  W1 --> WDB[(wallet_db)]
-  W2 --> WDB
+  W --> WDB[(wallet_db)]
   C --> CDB[(case_db)]
   F --> FDB[(fraud_db)]
-  W1 <--> K{{Kafka}}
-  W2 <--> K
+  W <--> K{{Kafka}}
   C <--> K
   F <--> K
 ```
@@ -63,8 +59,8 @@ flowchart LR
 |---|---|---|
 | load-balancer | NGINX, also serves the Angular build | 1 |
 | keycloak | Keycloak, PostgreSQL | 1 |
-| gateway | Java 21, Spring Cloud Gateway, Spring Cloud LoadBalancer | 2 |
-| wallet-service | Java 25, Spring Boot, JPA, Flyway, PostgreSQL | 2 |
+| gateway | Java 21, Spring Cloud Gateway | 2 |
+| wallet-service | Java 25, Spring Boot, JPA, Flyway, PostgreSQL | 1 |
 | case-service | Java 17, Spring Boot, JPA, Flyway, PostgreSQL | 1 |
 | fraud-service | Python, FastAPI, PostgreSQL | 1 |
 | Kafka | Single broker, KRaft mode, 6 partitions per topic | 1 |
@@ -145,6 +141,8 @@ Roles are `customer`, `analyst` and `internal`. Create two demo customers and on
 This is a local setup over HTTP in Keycloak's development mode. It is not production security.
 
 ## 6. Load balancing
+
+**Built:** two gateways behind NGINX, and one wallet. The second wallet was left out, as section 13 allows. What this section says about two wallets, and about balancing between them, is design only.
 
 There are two layers, and each does a different job:
 
@@ -270,38 +268,40 @@ Every screen shows a "Demo, no real money" banner and footer links to the terms 
 
 ## 13. Weekend plan
 
+A box is ticked only if a test or a script proves it. The others say what is missing.
+
 ### Saturday evening - one logged-in payment, end to end
 
-- [ ] Private repo with the agents and merge gate, following `SETUP.md`
-- [ ] Docker Compose, Kafka, four databases
-- [ ] Wallet created on Java 25 and gateway on Java 21, each with its version check (cases on Java 17 follows on Sunday)
-- [ ] Keycloak with the imported realm, clients, roles and demo users
-- [ ] NGINX in front of two gateways, with token checks in the gateway and wallet
-- [ ] Event schemas
-- [ ] Wallet: accounts, reservation, transfer endpoint, outbox relay
-- [ ] Fraud: consume, apply the old rule, publish
-- [ ] Wallet: consume the decision, write the ledger entries
+- [ ] Private repo with the agents and merge gate, following `SETUP.md` (missing: the four checks of its section 4 were not all done on GitHub)
+- [x] Docker Compose, Kafka, four databases
+- [x] Wallet created on Java 25 and gateway on Java 21, each with its version check (cases on Java 17 follows on Sunday)
+- [x] Keycloak with the imported realm, clients, roles and demo users
+- [x] NGINX in front of two gateways, with token checks in the gateway and wallet
+- [x] Event schemas
+- [x] Wallet: accounts, reservation, transfer endpoint, outbox relay
+- [x] Fraud: consume, apply the old rule, publish
+- [x] Wallet: consume the decision, write the ledger entries
 
 **Stop when:** a `curl` request with a Keycloak token goes through the load balancer and moves 100.00 between two accounts through Kafka. The same request without a token returns `401`.
 
 ### Sunday morning - the real logic
 
-- [ ] The five new rules with unit tests, and the three modes
-- [ ] Case service, resolve flow and audit log
-- [ ] Idempotency, processed events, dead letter topics
-- [ ] Second wallet, internal load balancing and the single active relay
-- [ ] Role checks on every endpoint
-- [ ] Architecture test in every service, and CI green for all of them
+- [x] The five new rules with unit tests, and the three modes
+- [x] Case service, resolve flow and audit log
+- [x] Idempotency, processed events, dead letter topics
+- [ ] Second wallet, internal load balancing and the single active relay (left out, only the relay's lock is built)
+- [x] Role checks on every endpoint
+- [ ] Architecture test in every service, and CI green for all of them (the tests exist and pass, but the last CI run on `main` is not green)
 
 **Stop when:** all four demo scenarios in section 14 pass in LIVE mode and CI is green.
 
 ### Sunday afternoon - make it visible
 
-- [ ] Angular login and the three screens
-- [ ] AI summary with its fallback
-- [ ] Seed data and both failure demos
-- [ ] Demo banner, legal links and the status of each policy control
-- [ ] README, C4 diagrams, ADRs and a two-minute recording
+- [x] Angular login and the three screens
+- [x] AI summary with its fallback (tested with a stand-in, never with the real AI)
+- [x] Seed data and both failure demos
+- [ ] Demo banner, legal links and the status of each policy control (missing: several controls in `policies/` still say "Planned" although a test proves them)
+- [ ] README, C4 diagrams, ADRs and a two-minute recording (missing: the recording, see `documentation/demo-video.md`)
 
 **If time runs short, cut in this order:** AI summary, comparison screen (keep the endpoint), second wallet (keep the two gateways). Never cut login, idempotency, shadow mode or the fraud failure demo.
 
@@ -320,6 +320,8 @@ The new scores assume LIVE mode. In SHADOW mode the old rule approves everything
 
 Use a separate sender for each scenario, with enough balance to cover every transfer.
 
+`bash infra/demo/failure.sh` plays both failure demos.
+
 ### Failure demo 1 - fraud goes down
 
 1. Stop `fraud-service`.
@@ -327,32 +329,32 @@ Use a separate sender for each scenario, with enough balance to cover every tran
 3. Start `fraud-service`.
 4. All 20 finish. Total money across all accounts is unchanged.
 
-### Failure demo 2 - a wallet and a gateway go down
+### Failure demo 2 - a gateway and the wallet go down
 
-1. Send transfers in a loop and watch `X-Served-By` alternate between instances.
-2. Stop `wallet-1`, then `gateway-1`, while the loop runs.
-3. A few requests may fail. The script retries them with the same `Idempotency-Key`.
+1. Send transfers in a loop and watch `X-Served-By` name both gateways.
+2. Stop `gateway-1` while the loop runs. The other gateway answers alone.
+3. Stop the wallet for some seconds, then start it again. There is only one, so requests fail until it is back. The script retries them with the same `Idempotency-Key`.
 4. Every transfer exists exactly once, and total money is unchanged.
 
 ## 15. Quality gates
 
-- [ ] The same idempotency key and body twice creates one transfer
-- [ ] The same key with a different body returns `409`
-- [ ] The same event delivered twice moves money once
-- [ ] 50 parallel transfers never overdraw an account
-- [ ] `case.resolved` arriving before `transfer.scored` ends in the right state
-- [ ] A rejected transfer releases exactly what it reserved
-- [ ] Debits equal credits after every scenario
-- [ ] No token, an expired token or the wrong audience returns `401`
-- [ ] A customer cannot open cases or another customer's account
-- [ ] A forged user ID header changes nothing
-- [ ] The same idempotency key sent to both wallets at once creates one transfer
-- [ ] Stopping the wallet that runs the relay does not stop events
-- [ ] In SHADOW mode the new rules never change an outcome
-- [ ] Every published event matches its JSON schema
-- [ ] Each Java service builds, tests and runs on its declared Java version, and the build fails on any other
+- [x] The same idempotency key and body twice creates one transfer
+- [x] The same key with a different body returns `409`
+- [x] The same event delivered twice moves money once
+- [x] 50 parallel transfers never overdraw an account
+- [x] `case.resolved` arriving before `transfer.scored` ends in the right state
+- [x] A rejected transfer releases exactly what it reserved
+- [ ] Debits equal credits after every scenario (proven for random payments and the failure demos, not after each of the four cases in section 14)
+- [x] No token, an expired token or the wrong audience returns `401`
+- [x] A customer cannot open cases or another customer's account
+- [ ] A forged user ID header changes nothing (the gateway removes it, which is tested. No test sends one straight to a service)
+- [ ] The same idempotency key sent to both wallets at once creates one transfer (left out with the second wallet)
+- [ ] Stopping the wallet that runs the relay does not stop events (left out with the second wallet: events wait until it is back)
+- [x] In SHADOW mode the new rules never change an outcome
+- [x] Every published event matches its JSON schema
+- [x] Each Java service builds, tests and runs on its declared Java version, and the build fails on any other
 
-CI fails if any of these fail. Use Testcontainers for the wallet tests, against real PostgreSQL and Kafka.
+CI fails if the test of a ticked box fails, except the failed build on a wrong Java version, which was tried by hand. Use Testcontainers for the wallet tests, against real PostgreSQL and Kafka.
 
 ## 16. Repo layout
 
@@ -385,9 +387,7 @@ safesend/
   README.md
 ```
 
-**ADRs written:** one repository (0001) and a Java version per service (0002).
-
-**ADRs to write:** why these service boundaries, why an outbox, why two load balancing layers, why every service checks the token, how the switchover works, and what the AI is not allowed to do.
+The decisions are in `documentation/adr/`.
 
 ## 17. How the agents build it
 
