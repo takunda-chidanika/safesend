@@ -38,7 +38,7 @@ No transaction covers PostgreSQL and Kafka. In this order a stop at any point re
 **The limits:**
 
 - **Nobody is told** when an event is set aside. Only the audit log and the list show it. An alarm comes later.
-- **The payment stays as it is**, with its money reserved, until the event is replayed. After 30 days only the audit entry is left, and the money stays reserved.
+- **The payment stays as it is**, with its money reserved, until the cause is repaired. Then the event is replayed, or the wallet asks fraud again by itself, at most a day later (ADR 0015). That also works after the 30 days, when only the audit entry is left. It does not bring back a lost decision of an analyst. Until the repair, the wrong event can come back each day and is set aside again.
 - **A faulty new version** could set many good events aside within minutes. `replay` with `--all` brings them back after the repair.
 - **Fraud's history has a gap:** later payments of the same sender are scored without the one that was set aside.
 - **Order is lost for a replayed event.** It arrives after newer ones of the same sender.
