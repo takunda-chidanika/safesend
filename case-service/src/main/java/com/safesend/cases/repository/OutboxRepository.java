@@ -46,6 +46,15 @@ public class OutboxRepository {
                 json.writeValueAsString(event), decision.decidedAt()));
     }
 
+    /**
+     * Lets the relay send the decision about this case once more, as the same event. Returns false, and changes nothing,
+     * if it was sent after this time or still waits to be sent.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean resendCaseResolved(UUID caseId, Instant sentUntil) {
+        return rows.markUnsent(caseId, sentUntil) == 1;
+    }
+
     private record Envelope(UUID eventId, String type, int version, Instant occurredAt, UUID correlationId,
             Resolved data) { }
 

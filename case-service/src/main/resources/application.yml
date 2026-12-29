@@ -67,6 +67,8 @@ springdoc:
 cases:
   relay:
     delay: 500ms
+  # When fraud repeats the event of a case that was decided, the decision is sent again if it left longer ago than this.
+  resend-decision-after: 1h
   summaries:
     fraud-url: ${FRAUD_URL}
     # How often to look for open cases without a summary.

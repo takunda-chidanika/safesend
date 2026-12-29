@@ -1,5 +1,5 @@
 package com.safesend.cases.enums;
 
 public enum AuditOutcome {
-    OPENED, REPLAYED, ALLOWED, APPROVED, REJECTED, ADDED, REFUSED
+    OPENED, REPLAYED, ALLOWED, APPROVED, REJECTED, ADDED, RESENT, REFUSED
 }

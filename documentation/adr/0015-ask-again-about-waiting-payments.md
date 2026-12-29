@@ -15,6 +15,8 @@
 
 **Why one event repairs so much:** fraud saves each decision and publishes the same one again when it is asked again (ADR 0005). So asking again replaces a lost question and also a lost answer. A held payment without a case gets its case too, because the case service reads the same answer.
 
+**A lost decision of an analyst** comes back in the same way. Fraud's repeated answer also reaches the case service. If the case was decided and its `case.resolved` left more than an hour ago, that event did not arrive, so the case service empties its `sent_at` and its own relay sends it again, with the same `eventId`. The hour keeps a decision that is still on its way from being sent twice, and one that still waits in the outbox is never touched. The change and the audit entry `RESEND_DECISION` are saved in one transaction.
+
 **Why no money moves twice:** a repeat has the same `eventId`, and the wallet has saved the IDs of the events that it applied (ADR 0004). Even a new decision with a new ID changes nothing once the payment is `IN_REVIEW` or finished, because fraud decides only about a `PENDING` payment. The case service opens one case for each payment. Each service only adds an audit entry: `REPUBLISHED` in fraud, `REPLAYED` in the others.
 
 **Why not during an outage of Kafka:** an event with an empty `sent_at` still waits in the outbox, so the job never touches it. The time starts only when Kafka has confirmed the event. A payment whose event was sent before the outage can become due during it. The job then marks it once, and the event goes out once when Kafka is back.
@@ -26,7 +28,7 @@
 **The limits:**
 
 - **An event that is wrong for good comes back every day.** The service that cannot use it sets it aside each time, with a new audit entry. This is on purpose, because the money is still reserved. From the third time on, the wallet's log has a warning with the payment's ID, as long as the payment is `PENDING`.
-- **A lost `case.resolved` is not repaired by this alone.** The wallet asks again, but the case is already decided, so the case service must send its decision again.
+- **A lost decision of an analyst can take about a day to come back**, because the wallet asks about a held payment only once a day. If it asks less than an hour after the decision left, the repair waits for the next day.
 - **A payment that simply waits for a person** is also sent again every day. That does nothing but add audit entries. The log has no warning for `IN_REVIEW`, because the payments that only wait for a person would hide the stuck ones. So a held payment that is really stuck gives no warning either. The command in `case-service/README.md` finds those without a case.
 - **During an outage of fraud** of more than an hour, each waiting payment is in Kafka twice. Fraud answers the second one with its saved decision.
 - **Resent events go out before new ones**, because the relay takes the oldest first. Usually that is short, because the job marks at most 100 a minute. During a long outage of Kafka it goes on marking, each payment once, so new payments then wait behind more of them.
