@@ -4,22 +4,21 @@ import {
   afterNextRender,
   Component,
   computed,
-  DestroyRef,
   ElementRef,
   inject,
   Injector,
   signal,
 } from '@angular/core';
-import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
-import { map } from 'rxjs';
+import { catchError, map, of, throwError } from 'rxjs';
 import { readableProblem } from '../../core/problem';
 import { LoginEnded, LoginNotRenewed } from '../../core/session';
 import { Loading } from '../../shared/loading';
 import { ProblemBox } from '../../shared/problem-box';
 import { TIME } from '../../shared/words';
 import { OpenProblems } from './open-problems';
-import { ProblemsApi } from './problems-api';
+import { ProblemsApi, SetAsideEvent } from './problems-api';
 import { eventText, statusText } from './words';
 
 /** What the analyst does or did with one line. */
@@ -27,6 +26,12 @@ type Line =
   | { readonly step: 'asking' | 'sending' }
   | { readonly step: 'sent'; readonly status: string }
   | { readonly step: 'failed'; readonly message: string };
+
+interface Loaded {
+  readonly events: readonly SetAsideEvent[];
+  readonly hasMore: boolean;
+  readonly loadedAt: Date;
+}
 
 /** The events that services set aside, and sending them again. Only the button loads the list again. */
 @Component({
@@ -38,26 +43,40 @@ type Line =
 export class Problems {
   private readonly api = inject(ProblemsApi);
   private readonly openProblems = inject(OpenProblems);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly page = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly lines = signal<ReadonlyMap<string, Line>>(new Map());
+  /** How many results of sending have arrived. A list that was asked for before the last one is old. */
+  private results = 0;
+  private shown?: Loaded;
 
   protected readonly time = TIME;
   protected readonly list = rxResource({
-    stream: () =>
-      this.api.list().pipe(
-        map(({ events, openCount, hasMore }) => {
+    stream: () => {
+      const asked = this.results;
+      const old = () => asked !== this.results;
+      return this.api.list().pipe(
+        map(({ events, openCount, hasMore }): Loaded => {
+          // It could show a sent event as open again, so what is on the page stays.
+          if (old() && this.shown) return this.shown;
           this.openProblems.set(openCount);
           // The new list is newer than the results. Only what is still under way stays.
           this.lines.update(
             (lines) => new Map([...lines].filter(([, line]) => line.step === 'sending')),
           );
-          return { events, hasMore, loadedAt: new Date() };
+          return (this.shown = { events, hasMore, loadedAt: new Date() });
         }),
-      ),
+        catchError((error: unknown) =>
+          old() && this.shown ? of(this.shown) : throwError(() => error),
+        ),
+      );
+    },
   });
+  /** The list is not loaded again meanwhile. */
+  protected readonly sending = computed(() =>
+    [...this.lines().values()].some((line) => line.step === 'sending'),
+  );
   protected readonly problem = computed(() => {
     const error = this.list.error();
     // Angular wraps what is not an Error itself, and an answer with a status is one of those.
@@ -96,16 +115,15 @@ export class Problems {
     if (this.lines().get(id)?.step !== 'asking') return;
     this.put(id, { step: 'sending' });
     this.focus(id, '.result');
-    this.api
-      .replay(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ status }) => this.finish(id, { step: 'sent', status }),
-        error: (error: unknown) => this.finish(id, { step: 'failed', message: failure(error) }),
-      });
+    // Not ended with the page: the call may still wait for a new token, and the analyst said yes.
+    this.api.replay(id).subscribe({
+      next: ({ status }) => this.finish(id, { step: 'sent', status }),
+      error: (error: unknown) => this.finish(id, { step: 'failed', message: failure(error) }),
+    });
   }
 
   private finish(id: string, line: Line): void {
+    this.results++;
     this.put(id, line);
     this.openProblems.refresh();
   }

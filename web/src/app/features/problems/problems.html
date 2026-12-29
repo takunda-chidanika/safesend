@@ -6,7 +6,7 @@
 </p>
 
 <div class="bar">
-  <button matButton type="button" (click)="list.reload()">
+  <button matButton type="button" [disabled]="sending()" (click)="list.reload()">
     {{ problem() ? 'Try again' : 'Refresh' }}
   </button>
   <p role="status">

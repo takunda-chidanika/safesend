@@ -1,11 +1,12 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { KEYCLOAK } from '../../core/keycloak';
 import { Session } from '../../core/session';
+import { tokenInterceptor } from '../../core/token-interceptor';
 import { FakeKeycloak } from '../../../testing/fake-keycloak';
 import { OpenProblems } from './open-problems';
 
@@ -37,7 +38,8 @@ describe('Problems', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
-        provideHttpClient(),
+        // With it, as in the app: every call first waits for a token.
+        provideHttpClient(withInterceptors([tokenInterceptor])),
         provideHttpClientTesting(),
         {
           provide: KEYCLOAK,
@@ -59,9 +61,9 @@ describe('Problems', () => {
   });
 
   const settle = () => harness.fixture.whenStable();
+  const listCall = () => vi.waitFor(() => server.expectOne(LIST));
   const answer = async (events: object[], hasMore = false, openCount = events.length) => {
-    const call = await vi.waitFor(() => server.expectOne(LIST));
-    call.flush({ events, openCount, hasMore });
+    (await listCall()).flush({ events, openCount, hasMore });
     await settle();
   };
   const click = async (name: string) => {
@@ -115,7 +117,7 @@ describe('Problems', () => {
   });
 
   it('says what is wrong, and tries again', async () => {
-    server.expectOne(LIST).flush('<html>', { status: 503, statusText: 'No' });
+    (await listCall()).flush('<html>', { status: 503, statusText: 'No' });
     await settle();
     expect(page().querySelector('[role=alert]')?.textContent).toContain('not ready');
 
@@ -126,7 +128,7 @@ describe('Problems', () => {
   });
 
   it('shows an error for an answer that is not the list', async () => {
-    server.expectOne(LIST).flush({ events: 'none' });
+    (await listCall()).flush({ events: 'none' });
     await settle();
     expect(page().querySelector('[role=alert]')?.textContent).toContain('Something went wrong');
   });
@@ -208,5 +210,79 @@ describe('Problems', () => {
     await answer([row(A, { status: 'SENT' })], false, 0);
     expect(result()).toBe('');
     expect(lines()[0].textContent).toContain('Sent again');
+  });
+
+  it('cannot load the list again while a line is being sent', async () => {
+    await answer([row(A)]);
+    const call = await send();
+    expect(button('Refresh')?.disabled).toBe(true);
+
+    call.flush(row(A, { status: 'SENDING' }));
+    await answer([row(A)]);
+    expect(button('Refresh')?.disabled).toBe(false);
+  });
+
+  /** The list is asked for, and then the event is sent before its answer is there. */
+  const sendDuringLoad = async () => {
+    await answer([row(A)]);
+    await click('Refresh');
+    const old = await listCall();
+    (await send()).flush(row(A, { status: 'SENDING' }));
+    const number = await listCall();
+    return { old, number };
+  };
+
+  const stillSent = async () => {
+    await settle();
+    expect(result()).toContain('SafeSend is sending it now');
+    expect(lines()[0].textContent).toContain('Being sent');
+    expect(button('Send again')).toBeUndefined();
+    expect(page().querySelector('app-loading')).toBeNull();
+    expect(count()).toBe(0);
+  };
+
+  it('ignores a list that was asked for before the result, and keeps the newer number', async () => {
+    const { old, number } = await sendDuringLoad();
+    old.flush({ events: [row(A)], openCount: 1, hasMore: false });
+    expect(number.cancelled).toBe(false);
+    number.flush({ events: [], openCount: 0, hasMore: false });
+
+    await stillSent();
+  });
+
+  it('ignores the failure of such a list too', async () => {
+    const { old, number } = await sendDuringLoad();
+    number.flush({ events: [], openCount: 0, hasMore: false });
+    old.flush(null, { status: 503, statusText: 'No' });
+
+    await stillSent();
+    expect(page().querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('sends the event although the page is left while the token is refreshed', async () => {
+    await answer([row(A)]);
+    let refreshed = (_changed: boolean): void => undefined;
+    const keycloak = TestBed.inject(KEYCLOAK) as unknown as FakeKeycloak;
+    keycloak.updateToken.mockReturnValueOnce(new Promise((resolve) => (refreshed = resolve)));
+    await click('Send again');
+    await click('Yes, send again');
+
+    void TestBed.inject(Router).navigateByUrl('/cases');
+    const cases = await vi.waitFor(() => server.expectOne('/api/cases?status=OPEN'));
+    harness.detectChanges();
+    server.expectNone(REPLAY);
+    refreshed(false);
+
+    const call = await vi.waitFor(() => server.expectOne(REPLAY));
+    expect(call.cancelled).toBe(false);
+    call.flush(row(A, { status: 'SENDING' }));
+    // The number in the menu still follows.
+    (await listCall()).flush({
+      events: [],
+      openCount: 0,
+      hasMore: false,
+    });
+    cases.flush({ cases: [], hasMore: false });
+    expect(count()).toBe(0);
   });
 });
