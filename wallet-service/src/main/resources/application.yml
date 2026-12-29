@@ -13,6 +13,11 @@ spring:
         header: API-Version
       # For callers that send no version. Never raise it, because that would change the API under them.
       default: 1
+  task:
+    scheduling:
+      pool:
+        # One thread for each timed job, the relay and the resends, so that a slow one does not hold up the other.
+        size: 2
   jpa:
     open-in-view: false
     hibernate:
@@ -51,6 +56,14 @@ springdoc:
 wallet:
   relay:
     delay: 500ms
+  # A payment that is not finished this long after its event was last sent is sent to fraud again, see ADR 0015.
+  resend:
+    delay: 1m
+    # The first time, while fraud has not decided, or while a person has to decide.
+    pending-after: 1h
+    in-review-after: 24h
+    # Every later time.
+    again-after: 24h
 
 management:
   endpoints:
