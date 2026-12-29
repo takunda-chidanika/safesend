@@ -55,6 +55,7 @@ Swagger UI is at `/swagger-ui/index.html` and the OpenAPI document at `/v3/api-d
 The case, the note, the audit entry and the event `case.resolved` are saved in one transaction. The event waits in the table `outbox`, and a relay sends it to Kafka. So a decision is never lost while Kafka is down, and never sent if it was not saved.
 
 - One relay is active at a time, even with several copies of this service. If it stops between sending and marking, the event is sent again with the same `eventId`, and the wallet ignores the repeat. If sending fails, the relay stops and tries the same event again. It never skips one.
+- **A decision that was lost on the way is sent again.** The wallet asks again about a payment that still waits, and fraud then repeats its event. If that case was decided and the decision left more than an hour ago (`cases.resend-decision-after`), the relay sends the same event once more, with the same `eventId`. So a wallet that did get it ignores the repeat, and no money moves twice. A decision that still waits in the outbox is not touched.
 - **Two events of one sender can leave in the other order.** The wallet prevents that for its own events with the lock on the sender's account, which does not exist here. It does no harm: each payment has one case and each case one event, so two events are always about two different payments.
 - The event names the analyst's user ID, because the wallet's audit log needs it. It never says that a note exists.
 
@@ -107,7 +108,7 @@ Without the first two or the last three the service does not start. Keycloak and
 The service reads `transfer.scored` from Kafka, in its own consumer group. So it gets every decision, and so does the wallet. The event is described in `contracts/`.
 
 - **`REVIEW` opens a case.** `APPROVE` and `BLOCK` are skipped and leave no row. Of those events only the type, version and decision are checked.
-- **One case per payment.** Kafka can deliver an event twice. The event ID, the case and the audit entry are saved in one transaction, and a unique key on the transfer decides if two arrive at once. A repeat changes nothing.
+- **One case per payment.** Kafka can deliver an event twice. The event ID, the case and the audit entry are saved in one transaction, and a unique key on the transfer decides if two arrive at once. A repeat changes nothing about the case. It can only make a lost decision leave again, see "Telling the wallet".
 - **A contradiction makes the event wrong:** the same transfer with other details, or an event ID that was used for another transfer. `processed_events` keeps the transfer of each event ID to notice that. Another time in the event is not a contradiction: the payment is the same, so the case keeps its first time.
 - A wrong event is set aside, see below. After any other failure the event is tried again without end.
 - While Kafka is down the service starts and shows the cases that it has.
@@ -178,12 +179,14 @@ docker compose exec -T postgres psql -U case_user -d case_db -c "
 | `OPEN_CASE` | `OPENED` or `REPLAYED` | `fraud-service` |
 | `READ_CASE` | `ALLOWED`, or `REFUSED` with `CASE_NOT_FOUND` | The analyst's user ID |
 | `RESOLVE_CASE` | `APPROVED`, `REJECTED` or `REPLAYED`, or `REFUSED` with `CASE_NOT_FOUND` or `ALREADY_RESOLVED` | The analyst's user ID |
+| `RESEND_DECISION` | `RESENT` | `case-service` |
 | `ADD_SUMMARY` | `ADDED` | `case-service` |
 | `READ_EVENT` | `REFUSED` with the reason and `event_position` | `case-service` |
 | `LIST_CASES`, `READ_CASE`, `RESOLVE_CASE` or `OTHER` | `REFUSED` with `WRONG_ROLE` or `CONFLICTING_ROLES` | The caller's user ID |
 
 - **Reading a case is recorded before it is shown**, because staff then see someone else's payment. If the entry cannot be saved, the answer is `500` and not the case.
 - A decision and its entry are saved together. If the entry cannot be saved, nothing is decided.
+- `RESEND_DECISION` is saved together with the `OPEN_CASE` entry of the repeat that caused it. It says that the decision will be sent again, not that the wallet has it.
 - A summary and its entry are saved together too. The entry never holds the text.
 - A refusal that cannot be recorded is also a `500`, never access.
 - Entries about an existing case carry the payment's correlation ID, so everything about one payment can be found together.
