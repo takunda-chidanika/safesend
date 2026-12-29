@@ -107,6 +107,15 @@ export class Session {
     throw new LoginEnded();
   }
 
+  /**
+   * The token for a call that nobody asked for, or nothing once it has expired. It never refreshes: a
+   * refused refresh leads to the login page, and a successful one keeps an unattended login alive.
+   */
+  presentToken(): string | undefined {
+    const usable = this.loggedIn() && this.keycloak.token && !this.keycloak.isTokenExpired();
+    return usable ? this.keycloak.token : undefined;
+  }
+
   /** Opens Keycloak's login page. Keycloak skips the password if it still knows the person. */
   async login(prompt?: KeycloakLoginOptions['prompt']): Promise<void> {
     if (this.leaving()) return;

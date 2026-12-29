@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { BACKGROUND } from '../../core/token-interceptor';
 import { ProblemsApi, SetAsideEvents } from './problems-api';
 
 const ID = '11111111-3333-4333-8333-333333333333';
@@ -40,6 +41,12 @@ describe('ProblemsApi', () => {
 
   it('reads the list', () => {
     expect(read(LIST).value).toEqual(LIST);
+  });
+
+  it.each([false, true])('marks a call in the background: %s', (background) => {
+    api.list(background).subscribe();
+    const { request } = server.expectOne('/api/set-aside-events');
+    expect(request.context.get(BACKGROUND)).toBe(background);
   });
 
   it('keeps codes that it does not know', () => {

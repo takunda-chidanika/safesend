@@ -1,12 +1,18 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpContext,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Session } from './session';
-import { tokenInterceptor } from './token-interceptor';
+import { BACKGROUND, tokenInterceptor } from './token-interceptor';
 
 describe('tokenInterceptor', () => {
   const token = vi.fn(async () => 'access-1');
   const refused = vi.fn(async () => undefined);
+  const presentToken = vi.fn<() => string | undefined>(() => 'present-1');
   let http: HttpClient;
   let server: HttpTestingController;
 
@@ -16,7 +22,7 @@ describe('tokenInterceptor', () => {
       providers: [
         provideHttpClient(withInterceptors([tokenInterceptor])),
         provideHttpClientTesting(),
-        { provide: Session, useValue: { token, refused } },
+        { provide: Session, useValue: { token, refused, presentToken } },
       ],
     });
     http = TestBed.inject(HttpClient);
@@ -101,5 +107,36 @@ describe('tokenInterceptor', () => {
     request.flush('', { status, statusText: 'Refused' });
 
     expect(refused).not.toHaveBeenCalled();
+  });
+
+  describe('a call that nobody asked for', () => {
+    const context = new HttpContext().set(BACKGROUND, true);
+    const error = vi.fn();
+    const call = () => http.get('/api/accounts', { context }).subscribe({ error });
+
+    it('gets the present token, and a 401 ends nothing', () => {
+      call();
+      const { request } = server.expectOne('/api/accounts');
+      expect(request.headers.get('Authorization')).toBe('Bearer present-1');
+      server.verify();
+      expect(token).not.toHaveBeenCalled();
+    });
+
+    it('does not end the login on a 401', () => {
+      call();
+      server.expectOne('/api/accounts').flush(null, { status: 401, statusText: 'Unauthorized' });
+
+      expect(refused).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledOnce();
+    });
+
+    it('is not sent without a present token', () => {
+      presentToken.mockReturnValueOnce(undefined);
+      call();
+
+      server.expectNone('/api/accounts');
+      expect(token).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledOnce();
+    });
   });
 });

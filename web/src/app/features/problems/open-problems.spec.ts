@@ -11,7 +11,7 @@ const MINUTE = 60_000;
 const answer = (openCount: number) => of({ events: [], openCount, hasMore: false });
 
 describe('OpenProblems', () => {
-  const list = vi.fn<() => Observable<SetAsideEvents>>();
+  const list = vi.fn<(background: boolean) => Observable<SetAsideEvents>>();
   let problems: OpenProblems;
 
   async function loggedInAs(...roles: string[]) {
@@ -31,7 +31,6 @@ describe('OpenProblems', () => {
   }
 
   const wait = (time: number) => vi.advanceTimersByTimeAsync(time);
-  const input = () => document.dispatchEvent(new Event('keydown'));
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -46,6 +45,7 @@ describe('OpenProblems', () => {
   it('asks at once, and then once a minute', async () => {
     await loggedInAs('analyst');
     expect([list.mock.calls.length, problems.count()]).toEqual([1, 2]);
+    expect(list).toHaveBeenCalledWith(true);
 
     list.mockReturnValue(answer(3));
     await wait(MINUTE - 1);
@@ -106,17 +106,6 @@ describe('OpenProblems', () => {
     list.mockReturnValue(answer(1));
     await wait(MINUTE);
     expect(problems.count()).toBe(1);
-  });
-
-  // Every call can refresh the token, so these calls must not keep an unattended login alive.
-  it('pauses without input for 10 minutes, and goes on after input', async () => {
-    await loggedInAs('analyst');
-    await wait(30 * MINUTE);
-    expect(list).toHaveBeenCalledTimes(11);
-
-    input();
-    await wait(MINUTE);
-    expect(list).toHaveBeenCalledTimes(12);
   });
 
   it('does not ask while the tab is hidden', async () => {

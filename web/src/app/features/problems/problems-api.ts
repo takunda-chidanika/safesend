@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import { map, Observable } from 'rxjs';
+import { BACKGROUND } from '../../core/token-interceptor';
 
 /** An event that a service could not use. Never its content. */
 export interface SetAsideEvent {
@@ -32,8 +33,10 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export class ProblemsApi {
   private readonly http = inject(HttpClient);
 
-  list(): Observable<SetAsideEvents> {
-    return this.http.get<unknown>(URL).pipe(map(toList));
+  /** With `background` it can never lead to the login page. */
+  list(background = false): Observable<SetAsideEvents> {
+    const context = new HttpContext().set(BACKGROUND, background);
+    return this.http.get<unknown>(URL, { context }).pipe(map(toList));
   }
 
   /** A second call for the same event does nothing more. */
