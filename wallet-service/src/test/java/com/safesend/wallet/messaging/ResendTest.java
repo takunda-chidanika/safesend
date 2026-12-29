@@ -113,6 +113,7 @@ class ResendTest extends EventTest {
 
             assertThat(resendsOf(held)).isZero();
             assertThat(resendsOf(free)).isEqualTo(1);
+            other.rollback();
         }
         resends.resendWaiting();
         assertThat(resendsOf(held)).isEqualTo(1);
