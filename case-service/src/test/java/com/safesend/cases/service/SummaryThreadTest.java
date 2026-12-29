@@ -18,6 +18,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** A whole service with its real timers, on a database of its own, because each database has only one active relay. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -59,6 +60,24 @@ class SummaryThreadTest extends CaseTest {
         assertThat(Duration.ofNanos(System.nanoTime() - asked)).isLessThan(Duration.ofSeconds(15));
         assertThat(fraud.asked()).containsExactly(transfer);
         assertThat(output.getAll()).as("stopping is no failure").doesNotContain("No summary for case", "cannot be read");
+    }
+
+    /** The lock makes the job that sends set-aside events again wait for its first answer. */
+    @Test
+    void aHangingReplayDelaysNeitherADecisionNorTheRelay() {
+        try (var service = start("--cases.replays.delay=100ms")) {
+            UUID id = insertCase(service, UUID.randomUUID());
+            service.getBean(TransactionOperations.class).executeWithoutResult(status -> {
+                service.getBean(JdbcClient.class).sql("LOCK TABLE set_aside_events IN ACCESS EXCLUSIVE MODE").update();
+                await().atMost(Duration.ofSeconds(10)).until(() -> db.sql("""
+                        SELECT count(*) FROM pg_stat_activity
+                        WHERE wait_event_type = 'Lock' AND query LIKE '%set_aside_events%requested_at%'""")
+                        .query(Integer.class).single() > 0);
+
+                assertThat(decide(service, id)).isEqualTo(200);
+                waitForTheRelay(service);
+            });
+        }
     }
 
     @Test

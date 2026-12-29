@@ -84,7 +84,7 @@ The Python service is stricter: its `service` never imports `repository` or `cli
 A summary only helps the analyst, so no payment and no decision ever waits for it.
 
 - **A job asks, not the Kafka listener.** `SummaryService` looks for open cases without a summary and asks the fraud service through `client/`. The call happens outside any database transaction, so a slow answer holds no lock and no connection.
-- **The job has a thread of its own**, `summaryThread`. All other `@Scheduled` methods share one thread with the outbox relay, which sends the analysts' decisions to the wallet. Anything that calls another service must not run on that shared thread.
+- **The job has a thread of its own**, `summaryThread`. The other `@Scheduled` methods share one thread with the outbox relay, which sends the analysts' decisions to the wallet. Anything that calls another service must not run on that shared thread. The second exception is `replayThread`, which sends set-aside events again: Kafka can take 30 seconds to refuse each one.
 - **The summary and its audit entry are saved in one transaction**, under the same lock on the case that a decision takes. So two copies of the service save one summary, and one that arrives after the decision is dropped.
 - **It is in its own table**, `case_summaries`, because a decided case can never change, but a summary is kept for at most 30 days.
 

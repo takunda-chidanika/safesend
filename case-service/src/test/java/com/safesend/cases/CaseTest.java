@@ -15,6 +15,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -40,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "cases.relay.delay=1d",
         "cases.summaries.delay=1d",
+        "cases.replays.delay=1d",
         "cases.summaries.time-limit=3s",
         "spring.kafka.producer.properties[max.block.ms]=3000",
         "spring.kafka.producer.properties[request.timeout.ms]=2000",
@@ -76,10 +78,14 @@ public abstract class CaseTest {
         // As in infra/kafka/create-topics.sh. Left to the broker, a topic would get a single partition.
         try (var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(SCORED, PARTITIONS, (short) 1),
-                    new NewTopic(RESOLVED, PARTITIONS, (short) 1), new NewTopic(DEAD_LETTERS, 1, (short) 1)
-                            .configs(Map.of("max.message.bytes", "2097152"))))
+                    new NewTopic(RESOLVED, PARTITIONS, (short) 1), deadLetters("wallet"), deadLetters("cases"),
+                    deadLetters("fraud")))
                     .all().toCompletionStage().toCompletableFuture().join();
         }
+    }
+
+    private static NewTopic deadLetters(String service) {
+        return new NewTopic(service + ".dead-letter", 1, (short) 1).configs(Map.of("max.message.bytes", "2097152"));
     }
 
     protected static final JsonMapper JSON = new JsonMapper();
@@ -106,6 +112,18 @@ public abstract class CaseTest {
                 VALUES (?, ?, ?, ?, ?::numeric, 'USD', 50, '{AMOUNT_UNUSUAL,NEW_RECIPIENT}', 'NEW', ?, 'OPEN',
                     now() - ? * interval '1 day', now())""")
                 .params(id, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), amount, UUID.randomUUID(), daysAgo)
+                .update();
+        return id;
+    }
+
+    /** Puts an event that the wallet set aside this long ago straight into the database. */
+    protected UUID insertEvent(String topic, byte[] key, byte[] value, String ago) {
+        UUID id = UUID.randomUUID();
+        db.sql("""
+                INSERT INTO set_aside_events (id, service, original_topic, original_partition, original_offset, reason,
+                    set_aside_at, correlation_id, message_key, value)
+                VALUES (?, 'WALLET', ?, 3, ?, 'UNKNOWN_TRANSFER', now() - ?::interval, ?, ?::bytea, ?::bytea)""")
+                .params(id, topic, ThreadLocalRandom.current().nextLong(1L << 60), ago, UUID.randomUUID(), key, value)
                 .update();
         return id;
     }
@@ -199,6 +217,7 @@ public abstract class CaseTest {
     protected static ConfigurableApplicationContext startService(List<Class<?>> more, String... properties) {
         var settings = new LinkedHashMap<String, String>();
         Stream.concat(Stream.of("--server.port=0", "--cases.relay.delay=1d", "--cases.summaries.delay=1d",
+                "--cases.replays.delay=1d",
                 "--" + TestFraud.URL_PROPERTY + "=http://127.0.0.1:1",
                 "--" + TestFraud.TOKEN_PROPERTY + "=http://127.0.0.1:1/token",
                 "--" + TestFraud.SECRET_PROPERTY + "=" + TestFraud.SECRET,

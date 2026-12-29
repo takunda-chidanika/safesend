@@ -30,8 +30,11 @@ class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHand
             // Spring answers HEAD like GET, without the body.
             call(HttpMethod.HEAD, "/api/cases"), "LIST_CASES",
             call(HttpMethod.HEAD, "/api/cases/{id}"), "READ_CASE",
+            call(HttpMethod.GET, "/api/set-aside-events"), "LIST_SET_ASIDE_EVENTS",
+            call(HttpMethod.HEAD, "/api/set-aside-events"), "LIST_SET_ASIDE_EVENTS",
             // With any method.
-            PathPatternRequestMatcher.withDefaults().matcher("/api/cases/{id}/resolve"), "RESOLVE_CASE");
+            PathPatternRequestMatcher.withDefaults().matcher("/api/cases/{id}/resolve"), "RESOLVE_CASE",
+            PathPatternRequestMatcher.withDefaults().matcher("/api/set-aside-events/{id}/replay"), "REPLAY_EVENT");
     private static final String OTHER_ACTION = "OTHER";
     private static final String ANALYST = "analyst";
 

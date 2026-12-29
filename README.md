@@ -226,7 +226,9 @@ If `story.sh` stops halfway, a payment can stay held. Log in as `analyst1` and r
 
 ## Events that were set aside
 
-An event that a service cannot use is set aside for 30 days, so that it does not hold up the payments behind it, see `documentation/adr/0010-set-bad-events-aside.md`. `bash infra/kafka/dead-letters.sh list` shows which ones, why and when, but never their content. After the cause is repaired, `bash infra/kafka/dead-letters.sh replay wallet transfer.scored/3/17` sends one back, and `--all` instead of the position sends all of that service. `bash infra/check_platform.sh` also tests this command. To test only that, run `bash infra/kafka/test-dead-letters.sh`, which takes about a minute and does not touch your running stack.
+An event that a service cannot use is set aside for 30 days, so that it does not hold up the payments behind it, see `documentation/adr/0010-set-bad-events-aside.md`. The case service lists them for analysts, with which service, why and when, but never their content. After the cause is repaired, an analyst sends one again, and the audit log records who did. `case-service/README.md` describes both calls.
+
+**For emergencies**, when the case service itself is down, there is a script. `bash infra/kafka/dead-letters.sh list` shows the same events. `bash infra/kafka/dead-letters.sh replay wallet transfer.scored/3/17` sends one back, and `--all` instead of the position sends all of that service. **A replay with the script is not recorded anywhere**, and the case service still shows the event as open afterwards. Whoever can use Docker here can already do anything with Kafka. `bash infra/check_platform.sh` also tests this command. To test only that, run `bash infra/kafka/test-dead-letters.sh`, which takes about a minute and does not touch your running stack.
 
 ## Single points of failure
 
