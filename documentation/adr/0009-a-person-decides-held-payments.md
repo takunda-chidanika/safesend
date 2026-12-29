@@ -16,7 +16,7 @@
 
 **Reading is recorded:** opening a case shows someone else's payment, so the audit entry is saved before the case is shown. The list is not recorded, and therefore names no account and no transfer.
 
-**Notes stay in one place:** a note is free text about a customer. It is only in the table `case_notes` and in the answer for that case, never in a log, an event, the list or the audit log. An account number has 10 digits, so a note with a number of 10 digits is refused, also when it is written in groups. Notes are kept until the demo data is reset with `docker compose down -v`. `policies/data-protection.md` has no limit for them yet.
+**Notes stay in one place:** a note is free text about a customer. It is only in the table `case_notes` and in the answer for that case, never in a log, an event, the list or the audit log. An account number has 10 digits, so a note with a number of 10 digits is refused, also when it is written in groups. Notes are kept until the demo data is reset with `docker compose down -v`. `policies/data-protection.md` says the same.
 
 **The limits:**
 
